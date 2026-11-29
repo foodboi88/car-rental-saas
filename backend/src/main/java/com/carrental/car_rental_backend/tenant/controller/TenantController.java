@@ -40,8 +40,10 @@ public class TenantController {
   @PreAuthorize("hasRole('SUPER_ADMIN')")
   public ResponseEntity<ApiResponse<PageResponse<TenantResponseDTO>>> listTenants(
       @RequestParam(name = "page", defaultValue = "0") int page,
-      @RequestParam(name = "size", defaultValue = "20") int size) {
-    Page<TenantResponseDTO> tenantPage = this.tenantService.listTenants(page, size);
+      @RequestParam(name = "size", defaultValue = "20") int size,
+      @RequestParam(name = "keyword", required = false) String keyword,
+      @RequestParam(name = "isActive", required = false) Boolean isActive) {
+    Page<TenantResponseDTO> tenantPage = this.tenantService.listTenants(page, size, keyword, isActive);
     PageResponse<TenantResponseDTO> response = PageResponse.from(tenantPage);
     return ResponseEntity
         .ok(ApiResponse.success(response, "Lấy danh sách nhà xe thành công"));

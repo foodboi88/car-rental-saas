@@ -135,7 +135,7 @@ public class TenantServiceImpl implements TenantService {
 
   @Override
   @Transactional(readOnly = true)
-  public Page<TenantResponseDTO> listTenants(int page, int size) {
+  public Page<TenantResponseDTO> listTenants(int page, int size, String keyword, Boolean isActive) {
     if (page < 0) {
       throw new AppException(ErrorCode.BAD_REQUEST, "page phải lớn hơn hoặc bằng 0");
     }
@@ -144,10 +144,15 @@ public class TenantServiceImpl implements TenantService {
       throw new AppException(ErrorCode.BAD_REQUEST, String.format("size phải từ %d đến %d", 1, MAX_PAGE_SIZE));
     }
 
+    String keywordPattern = null;
+    if (keyword != null && !keyword.isBlank()) {
+      keywordPattern = String.format("%%%s%%", keyword.trim().toLowerCase(Locale.ROOT));
+    }
+
     Sort sort = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 
     Pageable pageable = PageRequest.of(page, size, sort);
-    Page<Tenant> tenantPage = this.tenantRepository.findAll(pageable);
+    Page<Tenant> tenantPage = this.tenantRepository.searchTenants(keywordPattern, isActive, pageable);
     return tenantPage.map(TenantServiceImpl::toResponse);
   }
 

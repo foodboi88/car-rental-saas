@@ -7,5 +7,5 @@ import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
 
 public interface TenantService {
   public TenantResponseDTO createTenant(CreateTenantRequestDTO request);
-  public Page<TenantResponseDTO> listTenants(int page, int size);
+  public Page<TenantResponseDTO> listTenants(int page, int size, String keyword, Boolean isActive);
 }
