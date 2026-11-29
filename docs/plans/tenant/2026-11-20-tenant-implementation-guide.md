@@ -1,13 +1,13 @@
 # Hướng dẫn triển khai module Tenant
 
-Khởi tạo ngày 20/11/2026, cập nhật ngày 27/11/2026. Module Tenant quản lý hồ sơ nhà xe trên Car Rental SaaS. Mục tiêu là tự triển khai từng API và giải thích được luồng HTTP → Service → Repository, phạm vi quyền, dữ liệu được ghi và cách kiểm chứng.
+Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant quản lý hồ sơ nhà xe trên Car Rental SaaS. Mục tiêu là tự triển khai từng API và giải thích được luồng HTTP → Service → Repository, phạm vi quyền, dữ liệu được ghi và cách kiểm chứng.
 
 ## Tiến độ và lộ trình
 
 | Chức năng | Trạng thái và phạm vi |
 |---|---|
-| `POST /api/v1/tenants` | Đã triển khai ở commit `fe5f153` trên `feature/huynq7`. Super Admin tạo nhà xe, bộ cấu hình, role, quyền và gán chủ từ các tài khoản có sẵn. Ngày 26–27/11 đã refactor: dùng `@Transactional` của Spring, rút gọn kiểm tra tài khoản tồn tại, tách `validateAdminUsers`, `loadRequiredPermissions` và `toResponse`. Hành vi và hợp đồng lỗi không đổi. Còn chờ chốt quy tắc domain và việc chặn Super Admin làm chủ. |
-| `GET /api/v1/tenants` | Đã chọn cách làm, đang ở bước chuẩn bị. Dùng lại `TenantResponseDTO`, Service trả `Page`, Controller chuyển sang `PageResponse`. Bắt đầu bằng `common/dto/PageResponse.java`. |
+| `POST /api/v1/tenants` | Đã triển khai ở commit `fe5f153` trên `feature/huynq7`. Super Admin tạo nhà xe, bộ cấu hình, role, quyền và gán chủ từ các tài khoản có sẵn. Ngày 26–27/11 đã refactor: dùng `@Transactional` của Spring, rút gọn kiểm tra tài khoản tồn tại, tách `validateAdminUsers`, `loadRequiredPermissions` và `toResponse`. Hành vi và hợp đồng lỗi không đổi. Ngày 29/11 (`e82d15b`): chuẩn hóa domain bằng `trim()` + chữ thường, chặn tài khoản Super Admin làm chủ. Đã smoke test trên Swagger. |
+| `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Tìm kiếm theo từ khóa hoặc trạng thái để bước sau. |
 | `GET /api/v1/tenants/{id}` | Đề xuất cho bước tiếp theo. Trả hồ sơ và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Tra chủ theo `user_tenants` của nhà xe đang xem và role `TENANT_ADMIN` thuộc nhà xe đó. |
 | `PATCH /api/v1/tenants/{id}` | Đề xuất cập nhật hồ sơ. Cần chốt trường nào được sửa, quy tắc cho giá trị rỗng và cách xử lý domain. |
 | `PATCH /api/v1/tenants/{id}/status` | Đề xuất khóa hoặc mở khóa. Cần chốt tác động lên người đang làm việc trong nhà xe và ca kiểm thử với Auth. |
@@ -66,7 +66,8 @@ TenantResponseDTO → ApiResponse → Frontend
 |---|---|
 | Người tạo | Chỉ Super Admin đã xác thực |
 | Số chủ | Ít nhất một, cho phép nhiều chủ trong cùng request |
-| Tài khoản chủ | Đã tồn tại và đang hoạt động; dùng danh sách userId. **Cần chốt:** có từ chối tài khoản Super Admin không |
+| Tài khoản chủ | Đã tồn tại, đang hoạt động và không phải Super Admin; dùng danh sách userId (chốt 28/11) |
+| Domain | Service bỏ khoảng trắng hai đầu và chuyển chữ thường trước khi kiểm tra trùng và lưu. Chưa giới hạn định dạng bằng regex (chốt 28/11) |
 | Tạo tài khoản | Account thực hiện độc lập trước khi gọi API Tenant |
 | Gói ban đầu | Luôn `FREE` |
 | Trạng thái ban đầu | `isActive = true` |
@@ -115,7 +116,7 @@ Sau đó kiểm tra phối hợp frontend/Account và checklist nghiệm thu. Đ
 - Dùng thông báo validation tiếng Việt. Client không cần biết tên bảng hoặc câu SQL để sửa lỗi.
 - Với danh sách UUID, ràng buộc phần tử là `@NotNull` ở kiểu phần tử; đây không phải danh sách DTO con cần cascade validation. `@Valid` trên request ở Controller kích hoạt Bean Validation.
 - Service từ chối danh sách lặp userId bằng HTTP 400 trước khi tra tài khoản. So kích thước danh sách với tập UUID duy nhất để phát hiện lặp.
-- **Cần chốt:** định dạng/chuẩn hóa domain trước khi thêm regex hoặc tự chuyển chữ thường. Onboarding dùng Single Domain + Tenant Picker, không yêu cầu tạo routing subdomain. Không tự đổi dữ liệu tenant có sẵn.
+- **Domain (chốt 28/11):** DTO chỉ giữ `@NotBlank` và `@Size`. Service tự chuẩn hóa bằng `trim()` và `toLowerCase(Locale.ROOT)`, chưa thêm `@Pattern`, nên chuỗi có khoảng trắng ở giữa vẫn được lưu. Onboarding dùng Single Domain + Tenant Picker, không yêu cầu tạo routing subdomain. Không tự đổi dữ liệu tenant có sẵn.
 
 **Từ khóa tra cứu:** `Jakarta Bean Validation container element constraints`, `Spring MVC request body validation`.
 
@@ -224,6 +225,7 @@ Chọn cách ánh xạ tường minh để thấy rõ dữ liệu cần ghi, ch�
 | Danh sách có userId lặp | 400 | `TENANT_ADMIN_IDS_DUPLICATED` |
 | Chủ không tồn tại | 404 | `TENANT_ADMIN_NOT_FOUND` |
 | Chủ bị khóa | 400 | `TENANT_ADMIN_INACTIVE` |
+| Chủ là tài khoản Super Admin | 400 | `TENANT_ADMIN_IS_SUPER_ADMIN` |
 | Domain đã tồn tại | 409 | `TENANT_DOMAIN_ALREADY_EXISTS` |
 | Thiếu permission để khởi tạo | 500 | `TENANT_DEFAULT_PERMISSION_MISSING` |
 
@@ -248,8 +250,8 @@ Không sửa GlobalExceptionHandler trong phạm vi này. Handler hiện có x�
 #### 2. Quy trình xử lý `createTenant`
 
 1. **Kiểm tra danh sách chủ:** So kích thước danh sách với tập UUID duy nhất. Nếu có ID lặp, trả lỗi TENANT_ADMIN_IDS_DUPLICATED.
-2. **Kiểm tra domain:** gọi truy vấn kiểm tra trùng để trả thông báo dễ hiểu. UNIQUE của DB vẫn là lớp bảo vệ cuối cùng.
-3. **Kiểm tra tài khoản:** lấy nhóm User theo ID. Nếu số User tìm được ít hơn số ID gửi lên thì có tài khoản không tồn tại. Phép so kích thước này chỉ đúng khi bước 1 đã chạy trước. Sau đó kiểm tra từng tài khoản đang hoạt động. Có bất kỳ tài khoản không hợp lệ thì dừng cả thao tác. Lỗi hiện báo chung, chưa chỉ ra ID cụ thể.
+2. **Kiểm tra domain:** chuẩn hóa domain một lần (bỏ khoảng trắng hai đầu, chữ thường với `Locale.ROOT`) và dùng chính giá trị đó cho cả bước kiểm tra trùng lẫn bước lưu. Gọi truy vấn kiểm tra trùng để trả thông báo dễ hiểu. UNIQUE của DB vẫn là lớp bảo vệ cuối cùng.
+3. **Kiểm tra tài khoản:** lấy nhóm User theo ID. Nếu số User tìm được ít hơn số ID gửi lên thì có tài khoản không tồn tại. Phép so kích thước này chỉ đúng khi bước 1 đã chạy trước. Sau đó kiểm tra từng tài khoản: phải đang hoạt động và không phải Super Admin. Hai cờ `isActive` và `isSuperAdmin` có kiểu `Boolean`, nên so sánh bằng `Boolean.TRUE.equals(...)` để không bị `NullPointerException` khi unbox. Cờ hoạt động mang giá trị `null` thì coi như không hoạt động. Có bất kỳ tài khoản không hợp lệ thì dừng cả thao tác. Lỗi hiện báo chung, chưa chỉ ra ID cụ thể.
 4. **Kiểm tra bộ permission khởi tạo:** tra permission từ danh mục chung; thiếu mã cần thiết thì báo lỗi hệ thống, không tạo role với bộ quyền thiếu.
 
 Bước 1 và 2 độc lập nên đổi thứ tự cũng được. Code hiện kiểm tra domain trước, rồi gom bước 1 và 3 vào `validateAdminUsers` để giữ ràng buộc thứ tự giữa chúng. Bước 4 nằm trong `loadRequiredPermissions`. Hai method này trả kết quả qua giá trị trả về, không lưu vào field của Service.
@@ -331,7 +333,10 @@ Viết test mong đợi trước phần code tương ứng. Dùng Arrange–Act�
 | userId sai định dạng UUID | 400; không chạy nghiệp vụ tạo |
 | userId lặp | 400 TENANT_ADMIN_IDS_DUPLICATED; không ghi dữ liệu |
 | Một userId không tồn tại hoặc đang bị khóa | Từ chối toàn bộ với `TENANT_ADMIN_NOT_FOUND` hoặc `TENANT_ADMIN_INACTIVE`. Phản hồi hiện chưa chỉ ra ID cụ thể |
+| Một userId là tài khoản Super Admin | 400 `TENANT_ADMIN_IS_SUPER_ADMIN`; từ chối toàn bộ, kể cả khi danh sách có thêm chủ hợp lệ |
 | Domain đã tồn tại | 409; không thêm nhà xe |
+| Domain khác chữ hoa thường hoặc có khoảng trắng hai đầu so với domain đã có | 409; giá trị đã chuẩn hóa trùng nhau |
+| Domain mới có chữ hoa và khoảng trắng hai đầu | 201; response và DB lưu bản chữ thường đã bỏ khoảng trắng |
 | Không có xác thực hoặc sai quyền | 401/403; không có dữ liệu mới |
 | Thiếu permission khởi tạo | Báo lỗi cấu hình; không lưu nhà xe với bộ quyền thiếu |
 | Ghi config/role/permission/membership thất bại | Không còn dữ liệu của thao tác tạo Tenant trong cả năm bảng |
@@ -356,8 +361,8 @@ Mock không chứng minh transaction hoặc FK/UNIQUE thật. Integration test r
 
 #### 3. Các điểm cần chốt khi mở rộng
 
-- Định dạng/chuẩn hóa domain, cách xử lý chuỗi tùy chọn rỗng. Khi chuẩn hóa, dùng cùng một giá trị cho bước kiểm tra trùng và bước lưu.
-- Có từ chối tài khoản Super Admin làm chủ nhà xe không. Nếu có, thêm mã lỗi riêng và kiểm tra trong `validateAdminUsers`. Cột `is_super_admin` cho phép `NULL`, nên cần xử lý an toàn khi unbox `Boolean`.
+- Có giới hạn định dạng domain bằng `@Pattern` không (đang cho phép khoảng trắng ở giữa, scheme `http://`, cổng). Có thêm unique index theo `lower(domain)` bằng một migration mới không. Không sửa V1 đã chạy.
+- Cách xử lý chuỗi tùy chọn rỗng như `logoUrl`, `contactEmail`, `contactPhone`.
 - Phản hồi lỗi tài khoản chủ có cần chỉ ra ID cụ thể cho frontend không.
 - Cách cập nhật permission mặc định cho các nhà xe đã tồn tại nếu danh mục quyền thay đổi.
 - API Account phục vụ Super Admin chuẩn bị/chọn tài khoản chủ.
