@@ -7,7 +7,7 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 | Chức năng | Trạng thái và phạm vi |
 |---|---|
 | `POST /api/v1/tenants` | Đã triển khai ở commit `fe5f153` trên `feature/huynq7`. Super Admin tạo nhà xe, bộ cấu hình, role, quyền và gán chủ từ các tài khoản có sẵn. Ngày 26–27/11 đã refactor: dùng `@Transactional` của Spring, rút gọn kiểm tra tài khoản tồn tại, tách `validateAdminUsers`, `loadRequiredPermissions` và `toResponse`. Hành vi và hợp đồng lỗi không đổi. Ngày 29/11 (`e82d15b`): chuẩn hóa domain bằng `trim()` + chữ thường, chặn tài khoản Super Admin làm chủ. Đã smoke test trên Swagger. |
-| `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Tìm kiếm theo từ khóa hoặc trạng thái để bước sau. |
+| `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Ngày 29/11 (`1128807`): thêm lọc tùy chọn theo `keyword` (khớp một phần `name`/`domain`, không phân biệt hoa thường) và `isActive`, đã smoke test. |
 | `GET /api/v1/tenants/{id}` | Đề xuất cho bước tiếp theo. Trả hồ sơ và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Tra chủ theo `user_tenants` của nhà xe đang xem và role `TENANT_ADMIN` thuộc nhà xe đó. |
 | `PATCH /api/v1/tenants/{id}` | Đề xuất cập nhật hồ sơ. Cần chốt trường nào được sửa, quy tắc cho giá trị rỗng và cách xử lý domain. |
 | `PATCH /api/v1/tenants/{id}/status` | Đề xuất khóa hoặc mở khóa. Cần chốt tác động lên người đang làm việc trong nhà xe và ca kiểm thử với Auth. |
@@ -456,6 +456,54 @@ Ca test đầu theo Arrange–Act–Assert có thể chuẩn bị hai nhà xe tr
 **Câu tự kiểm tra:** Vì sao trang cuối có thể chỉ có 5 `items` mà `pageSize` vẫn bằng 10? Khi frontend cần biết có bao nhiêu trang, con số nào cho biết tổng số dòng trong DB?
 
 Từ khóa tra cứu gồm `Spring Data JpaRepository findAll Pageable`, `Spring Data Page map preserve pagination`, `Spring MVC RequestParam defaultValue` và `Spring transactional readOnly`.
+
+### Bước 4. Tìm kiếm và lọc
+
+Thêm ngày 29/11/2026. Hình dung sổ đăng ký có thêm ô tra cứu và nút gạt trạng thái. Không gõ gì, không gạt gì thì vẫn xem cả sổ như cũ.
+
+#### Quyết định đã chốt
+
+| Nội dung | Quy tắc |
+|---|---|
+| Query params mới | `keyword` (chuỗi) và `isActive` (`true`/`false`), đều tùy chọn. Không gửi thì không lọc theo tham số đó. Frontend cũ không gửi hai tham số này vẫn chạy như trước |
+| Cột tìm theo `keyword` | `name` và `domain` |
+| Kiểu khớp | Khớp một phần, không phân biệt hoa thường |
+| `keyword` rỗng hoặc toàn khoảng trắng | Coi như không lọc, không báo lỗi |
+| `isActive` rỗng | Spring đổi thành `null`, coi như không lọc. Giá trị sai kiểu như `abc` trả `400` qua handler type mismatch |
+| Kết hợp với phân trang | Thứ tự, giới hạn `page`/`size` và hợp đồng `PageResponse` giữ nguyên. `totalElements` tính theo kết quả đã lọc |
+
+#### Cách làm
+
+1. **Repository.** Thêm `searchTenants(String keywordPattern, Boolean isActive, Pageable pageable)` trả `Page<Tenant>`, dùng `@Query` JPQL (không bật `nativeQuery`). Mỗi bộ lọc viết theo dạng `(:thamSo IS NULL OR <điều kiện>)`: tham số `null` làm cả cụm luôn đúng nên không lọc. Cụm keyword so `LOWER(t.name)` và `LOWER(t.domain)` với `LIKE :keywordPattern`, ba vế đặt chung một cặp ngoặc trước khi `AND` với cụm `isActive`. Không viết `ORDER BY`; Spring Data gắn sắp xếp và `LIMIT/OFFSET` từ `Pageable`, đồng thời tự sinh câu đếm. Hai tham số lọc gắn `@Param`, riêng `Pageable` thì không.
+2. **Service.** `listTenants` nhận thêm `String keyword`, `Boolean isActive`. Sau bước kiểm tra `page`/`size`, khai báo `keywordPattern` bằng `null`; nếu `keyword` khác `null` và không rỗng thì gán chuỗi đã bỏ khoảng trắng hai đầu, chữ thường với `Locale.ROOT`, bọc `%` hai đầu. Gọi `searchTenants` thay cho `findAll`.
+3. **Controller.** Thêm `@RequestParam(name = "keyword", required = false) String` và `@RequestParam(name = "isActive", required = false) Boolean`, không đặt `defaultValue`. Dùng kiểu `Boolean` vì `boolean` không biểu diễn được trạng thái "không lọc".
+
+**Những lỗi đã gặp khi tự viết:** viết tham số JPQL thiếu dấu `:`; dùng `= null` thay `IS NULL` (so sánh với `NULL` không bao giờ ra `true`); bật `nativeQuery` cho câu JPQL; thiếu ngoặc nên `AND` chỉ gắn với vế `OR` cuối; gọi `isBlank()` khi `keyword` có thể `null`; chuỗi format thiếu hoặc thừa `%`; khai báo biến trong khối `if` rồi dùng bên ngoài; import nhầm `Pageable` của springdoc.
+
+#### Tự kiểm chứng
+
+Kết quả smoke test ngày 29/11 với 4 nhà xe đang hoạt động:
+
+| Ca thử | Kết quả |
+|---|---|
+| Không param | 4 nhà xe như trước |
+| `keyword=rentcar` / `keyword=EXAMPLE.COM` | Khớp theo `name` / theo `domain`, không phân biệt hoa thường |
+| `keyword` rỗng hoặc toàn khoảng trắng | 4, không lọc |
+| `isActive=false` | 0 |
+| `keyword=rentcar&isActive=false` | 0, hai bộ lọc kết hợp bằng `AND` |
+| `keyword=test&size=1&page=1` | 1 item, `totalElements=2` |
+| `keyword=Hà Nội` | Khớp; `keyword=ha noi` không khớp |
+| `isActive=abc` | `400` |
+
+**Giới hạn đã biết, chưa xử lý:**
+- Không bỏ dấu tiếng Việt: `ha noi` không ra "Hà Nội". Hướng xử lý: extension `unaccent` của PostgreSQL.
+- `%` và `_` trong `keyword` là ký tự đại diện của `LIKE`, nên `keyword=%` hoặc `keyword=_` trả mọi nhà xe. Hướng xử lý: escape hai ký tự này trong Service và thêm `ESCAPE` vào query.
+- `LIKE '%x%'` không dùng được index B-tree. Bảng `tenants` nhỏ nên chấp nhận; bảng lớn cần index `pg_trgm`.
+- Controller đã có bốn `@RequestParam`. Khi thêm bộ lọc tiếp theo như `planTier`, cân nhắc gom vào DTO và nhận bằng `@ModelAttribute`.
+
+**Câu tự kiểm tra:** Nếu bỏ phần `:isActive IS NULL OR` trong query, gọi GET không có `isActive` sẽ trả gì, và vì sao? Nếu Service quên đổi `keyword` rỗng thành `null`, `LIKE '%%'` khớp những dòng nào?
+
+Từ khóa tra cứu gồm `Spring Data JPA @Query JPQL optional parameter IS NULL`, `SQL NULL comparison IS NULL`, `SQL AND OR operator precedence`, `Java String.format percent escape` và `Spring RequestParam required false Boolean`.
 
 ## Review chéo với Claude Code
 
