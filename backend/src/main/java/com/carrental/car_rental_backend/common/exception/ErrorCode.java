@@ -27,7 +27,9 @@ public enum ErrorCode {
   TENANT_DEFAULT_PERMISSION_MISSING("TENANT_DEFAULT_PERMISSION_MISSING",
       "Không thể tạo nhà xe vì cấu hình quyền mặc định chưa đầy đủ", HttpStatus.INTERNAL_SERVER_ERROR),
   TENANT_ADMIN_IDS_DUPLICATED("TENANT_ADMIN_IDS_DUPLICATED", "Danh sách chủ nhà xe có tài khoản bị trùng.",
-      HttpStatus.BAD_REQUEST);
+      HttpStatus.BAD_REQUEST),
+  TENANT_ADMIN_IS_SUPER_ADMIN("TENANT_ADMIN_IS_SUPER_ADMIN",
+      "Tài khoản quản trị hệ thống không thể làm chủ nhà xe", HttpStatus.BAD_REQUEST);
 
   private final String code;
   private final String message;

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -60,7 +61,7 @@ public class TenantServiceImpl implements TenantService {
   @Override
   @Transactional
   public TenantResponseDTO createTenant(CreateTenantRequestDTO request) {
-    String domain = request.getDomain();
+    String domain = request.getDomain().trim().toLowerCase(Locale.ROOT);
     if (this.tenantRepository.existsByDomain(domain)) {
       throw new AppException(ErrorCode.TENANT_DOMAIN_ALREADY_EXISTS);
     }
@@ -164,8 +165,11 @@ public class TenantServiceImpl implements TenantService {
     }
 
     for (User adminUser : adminUsers) {
-      if (!adminUser.getIsActive()) {
+      if (!Boolean.TRUE.equals(adminUser.getIsActive())) {
         throw new AppException(ErrorCode.TENANT_ADMIN_INACTIVE);
+      }
+      if (Boolean.TRUE.equals(adminUser.getIsSuperAdmin())) {
+        throw new AppException(ErrorCode.TENANT_ADMIN_IS_SUPER_ADMIN);
       }
     }
 
