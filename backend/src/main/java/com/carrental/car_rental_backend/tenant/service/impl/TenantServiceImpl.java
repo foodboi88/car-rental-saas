@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -28,11 +29,14 @@ import com.carrental.car_rental_backend.account.repository.RolePermissionReposit
 import com.carrental.car_rental_backend.account.repository.RoleRepository;
 import com.carrental.car_rental_backend.account.repository.UserRepository;
 import com.carrental.car_rental_backend.account.repository.UserTenantRepository;
+import com.carrental.car_rental_backend.common.constant.RoleConstant;
 import com.carrental.car_rental_backend.common.enums.plan_tier.PlanTierTenant;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.response.TenantAdminSummaryDTO;
+import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
 import com.carrental.car_rental_backend.tenant.entity.Tenant;
 import com.carrental.car_rental_backend.tenant.entity.TenantConfig;
@@ -156,6 +160,28 @@ public class TenantServiceImpl implements TenantService {
     return tenantPage.map(TenantServiceImpl::toResponse);
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public TenantDetailResponseDTO getTenantDetail(UUID id) {
+    Tenant tenant = this.tenantRepository.findById(id)
+        .orElseThrow(() -> new AppException(ErrorCode.TENANT_NOT_FOUND));
+    Optional<Role> adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN);
+
+    List<TenantAdminSummaryDTO> tenantAdmins = List.of();
+    if (adminRole.isPresent()) {
+      Role role = adminRole.get();
+      List<UserTenant> memberships = this.userTenantRepository.findAllByTenantIdAndRoleId(id, role.getId());
+      List<UUID> adminUserIds = memberships.stream().map(UserTenant::getUserId).toList();
+      List<User> adminUsers = this.userRepository.findAllById(adminUserIds);
+      tenantAdmins = adminUsers.stream().map(TenantServiceImpl::toAdminSummary).toList();
+    }
+
+    return TenantDetailResponseDTO.builder()
+        .tenant(toResponse(tenant))
+        .tenantAdmins(tenantAdmins)
+        .build();
+  }
+
   private List<User> validateAdminUsers(List<UUID> adminUserIds) {
     Set<UUID> uniqueAdminUserIds = new HashSet<>(adminUserIds);
     boolean hasDuplicateAdminIds = uniqueAdminUserIds.size() < adminUserIds.size();
@@ -214,6 +240,15 @@ public class TenantServiceImpl implements TenantService {
         .isActive(tenant.isActive())
         .createdAt(tenant.getCreatedAt())
         .updatedAt(tenant.getUpdatedAt())
+        .build();
+  }
+
+  private static TenantAdminSummaryDTO toAdminSummary(User user) {
+    return TenantAdminSummaryDTO.builder()
+        .userId(user.getId())
+        .fullName(user.getFullname())
+        .email(user.getEmail())
+        .isActive(user.getIsActive())
         .build();
   }
 }

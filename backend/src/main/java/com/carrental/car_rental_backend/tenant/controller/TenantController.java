@@ -1,10 +1,13 @@
 package com.carrental.car_rental_backend.tenant.controller;
 
+import java.util.UUID;
+
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.carrental.car_rental_backend.common.dto.ApiResponse;
 import com.carrental.car_rental_backend.common.dto.PageResponse;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
 import com.carrental.car_rental_backend.tenant.service.TenantService;
 
@@ -47,5 +51,14 @@ public class TenantController {
     PageResponse<TenantResponseDTO> response = PageResponse.from(tenantPage);
     return ResponseEntity
         .ok(ApiResponse.success(response, "Lấy danh sách nhà xe thành công"));
+  }
+
+  @GetMapping("/{id}")
+  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  public ResponseEntity<ApiResponse<TenantDetailResponseDTO>> getTenantDetail(
+      @PathVariable(name = "id") UUID id) {
+    TenantDetailResponseDTO response = this.tenantService.getTenantDetail(id);
+    return ResponseEntity
+        .ok(ApiResponse.success(response, "Lấy chi tiết nhà xe thành công"));
   }
 }

@@ -18,4 +18,6 @@ public interface RoleRepository extends JpaRepository<Role, UUID> {
     WHERE user_tenants.user_id = :userId and user_tenants.tenant_id = :tenantId
   """, nativeQuery = true)
   Optional<Role> findRoleByUserIdAndTenantId(@Param("userId") UUID userId, @Param("tenantId") UUID tenantId);
+
+  Optional<Role> findByTenantIdAndCode(UUID tenantId, String code);
 }
