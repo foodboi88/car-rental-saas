@@ -8,7 +8,7 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 |---|---|
 | `POST /api/v1/tenants` | Đã triển khai ở commit `fe5f153` trên `feature/huynq7`. Super Admin tạo nhà xe, bộ cấu hình, role, quyền và gán chủ từ các tài khoản có sẵn. Ngày 26–27/11 đã refactor: dùng `@Transactional` của Spring, rút gọn kiểm tra tài khoản tồn tại, tách `validateAdminUsers`, `loadRequiredPermissions` và `toResponse`. Hành vi và hợp đồng lỗi không đổi. Ngày 29/11 (`e82d15b`): chuẩn hóa domain bằng `trim()` + chữ thường, chặn tài khoản Super Admin làm chủ. Đã smoke test trên Swagger. |
 | `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Ngày 29/11 (`1128807`): thêm lọc tùy chọn theo `keyword` (khớp một phần `name`/`domain`, không phân biệt hoa thường) và `isActive`, đã smoke test. |
-| `GET /api/v1/tenants/{id}` | Đề xuất cho bước tiếp theo. Trả hồ sơ và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Tra chủ theo `user_tenants` của nhà xe đang xem và role `TENANT_ADMIN` thuộc nhà xe đó. |
+| `GET /api/v1/tenants/{id}` | Đã triển khai ở `035d961` (29/11), đã smoke test. Chỉ Super Admin. Trả `tenant` (dùng lại `TenantResponseDTO`) và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Xem mục "Chi tiết nhà xe". |
 | `PATCH /api/v1/tenants/{id}` | Đề xuất cập nhật hồ sơ. Cần chốt trường nào được sửa, quy tắc cho giá trị rỗng và cách xử lý domain. |
 | `PATCH /api/v1/tenants/{id}/status` | Đề xuất khóa hoặc mở khóa. Cần chốt tác động lên người đang làm việc trong nhà xe và ca kiểm thử với Auth. |
 | Gói cước, cấu hình vận hành, role và permission | Cần đặc tả riêng cho từng luồng và quyền gọi. |
@@ -399,7 +399,7 @@ Hình dung bảng quản trị giống màn hình xem sổ đăng ký nhà xe. M
 
 Ví dụ `GET /api/v1/tenants?page=1&size=10` lấy trang thứ hai. Với 25 nhà xe, trang đó có 10 dòng, `totalElements` là 25 và `totalPages` là 3. Trang có chỉ số 2 có 5 dòng, `pageSize` vẫn là 10, `isLast` là `true`.
 
-Luồng chi tiết `GET /api/v1/tenants/{id}` là nơi có thể đưa thêm danh sách `tenantAdmins` theo đề xuất đã thảo luận. Mỗi dòng của trang danh sách dùng dữ liệu từ `tenants`.
+Danh sách chủ (`tenantAdmins`) chỉ có ở API chi tiết `GET /api/v1/tenants/{id}`, xem mục "Chi tiết nhà xe". Mỗi dòng của trang danh sách dùng dữ liệu từ `tenants`.
 
 ### Tự viết theo thứ tự file
 
@@ -504,6 +504,71 @@ Kết quả smoke test ngày 29/11 với 4 nhà xe đang hoạt động:
 **Câu tự kiểm tra:** Nếu bỏ phần `:isActive IS NULL OR` trong query, gọi GET không có `isActive` sẽ trả gì, và vì sao? Nếu Service quên đổi `keyword` rỗng thành `null`, `LIKE '%%'` khớp những dòng nào?
 
 Từ khóa tra cứu gồm `Spring Data JPA @Query JPQL optional parameter IS NULL`, `SQL NULL comparison IS NULL`, `SQL AND OR operator precedence`, `Java String.format percent escape` và `Spring RequestParam required false Boolean`.
+
+## Chi tiết nhà xe
+
+Thêm ngày 29/11/2026. Từ sổ đăng ký, lễ tân bấm vào một dòng để mở hồ sơ chi tiết: thông tin quán kèm danh sách người đang đứng tên chủ. Hồ sơ không tồn tại thì báo không tìm thấy.
+
+### Quyết định đã chốt
+
+| Nội dung | Quy tắc |
+|---|---|
+| Quyền | Chỉ `SUPER_ADMIN`, kể cả chủ nhà xe cũng không xem qua API này |
+| Đường dẫn | `GET /api/v1/tenants/{id}`, `id` là UUID |
+| Thành công | `200`, `ApiResponse<TenantDetailResponseDTO>` gồm `tenant` và `tenantAdmins` |
+| Không tìm thấy | `404 TENANT_NOT_FOUND` |
+| `id` sai định dạng | `400` qua handler type mismatch, chưa vào Service |
+| Nhà xe không có role `TENANT_ADMIN` | Vẫn trả hồ sơ, `tenantAdmins` rỗng |
+| Chưa trả | Cấu hình vận hành (`tenant_configs`) |
+
+Response lồng `tenant` để dùng lại `TenantResponseDTO` và `toResponse`, kể cả cách cố định key `isActive`. Đổi lại frontend đọc `data.tenant.name` thay vì `data.name`.
+
+### Cấu trúc file
+
+| File | Nội dung |
+|---|---|
+| `ErrorCode` | Thêm `TENANT_NOT_FOUND` (404) |
+| `tenant/dto/response/TenantAdminSummaryDTO.java` | `userId` (`UUID`), `fullName`, `email`, `isActive` (`Boolean`). Hậu tố `Summary` theo tiền lệ `TenantSummaryDTO` của Auth: chỉ lấy 4 trong khoảng 10 field của `User` |
+| `tenant/dto/response/TenantDetailResponseDTO.java` | `tenant` (`TenantResponseDTO`), `tenantAdmins` (`List<TenantAdminSummaryDTO>`) |
+| `RoleRepository` | `Optional<Role> findByTenantIdAndCode(UUID, String)` |
+| `UserTenantRepository` | `List<UserTenant> findAllByTenantIdAndRoleId(UUID, UUID)` |
+| `TenantService` / `Impl` | `TenantDetailResponseDTO getTenantDetail(UUID id)`, `@Transactional(readOnly = true)` |
+| `TenantController` | `@GetMapping("/{id}")`, `@PreAuthorize("hasRole('SUPER_ADMIN')")`, `@PathVariable(name = "id") UUID id` |
+
+Hai method repository thuộc module Account; báo người phụ trách Account khi thêm. Không dùng `RoleRepository.findByCode` đang có: mỗi nhà xe có role `TENANT_ADMIN` riêng nên tìm theo `code` mà thiếu `tenantId` sẽ ra nhiều dòng hoặc lấy nhầm role của nhà xe khác.
+
+**Bẫy tên và kiểu:** field của `User` là `fullname`, getter là `getFullname()`; DTO đặt `fullName`. `isActive` trong DTO dùng `Boolean`: Lombok sinh `getIsActive()` nên Jackson ra key `isActive` mà không cần `@JsonProperty`. Với `boolean`, getter là `isActive()` và key bị cắt thành `active`.
+
+### Thuật toán Service
+
+1. `findById(id)`, không có thì ném `AppException(ErrorCode.TENANT_NOT_FOUND)` qua `orElseThrow`.
+2. `findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN)` trả `Optional<Role>`.
+3. Khai báo `tenantAdmins` bằng `List.of()` bên ngoài `if`. Nếu có role thì làm tiếp và gán lại.
+4. `findAllByTenantIdAndRoleId(id, roleId)` lấy các membership.
+5. Gom `userId` bằng Stream (`map(UserTenant::getUserId).toList()`), gọi `userRepository.findAllById` một lần.
+6. Map từng `User` qua method `private static toAdminSummary`.
+7. Build `TenantDetailResponseDTO` với `toResponse(tenant)` và `tenantAdmins`.
+
+Service luôn chạy 4 câu `SELECT` (tenant, role, membership, users), không phụ thuộc số chủ. Gọi `findById` cho từng chủ trong vòng lặp sẽ thành lỗi N+1. `findAllById` nhận list rỗng thì trả list rỗng mà không chạy query.
+
+### Tự kiểm chứng
+
+Smoke test ngày 29/11:
+
+| Ca thử | Kết quả |
+|---|---|
+| Super Admin xem RentCar Hà Nội | `200`, `tenantAdmins` có `admin@rentcarhanoi.vn`, key `fullName`, `isActive` |
+| UUID không tồn tại | `404 TENANT_NOT_FOUND` |
+| `/tenants/abc` | `400` |
+| Không token | `401` |
+| `TENANT_ADMIN` trước và sau `select-tenant`, xem nhà xe của mình hoặc nhà xe khác; `STAFF` | `403` |
+| Số câu SQL cho một request | 6: 2 của JWT filter (`users`), 4 của Service |
+
+**Lỗi đã gặp khi tự viết:** Controller thiếu `@PreAuthorize` trên method mới. `SecurityConfig` chỉ yêu cầu đã đăng nhập, nên mọi tài khoản của mọi nhà xe xem được hồ sơ và email chủ của nhà xe khác. Code vẫn biên dịch và ca Super Admin vẫn `200`; chỉ ca kiểm thử sai quyền mới lộ lỗi. Mỗi endpoint mới cần có ca `403` trong bảng kiểm thử.
+
+**Câu tự kiểm tra:** Nếu đặt `@PreAuthorize` ở mức class thay vì từng method, endpoint thêm sau này an toàn hơn hay dễ lỗi hơn? `findAllById` có giữ thứ tự theo list ID truyền vào không?
+
+Từ khóa tra cứu gồm `Java Optional orElseThrow`, `Spring Data derived query findByAnd`, `Java Stream map toList`, `N+1 query problem JPA`, `Spring PathVariable UUID` và `Lombok Boolean getter Jackson`.
 
 ## Review chéo với Claude Code
 
