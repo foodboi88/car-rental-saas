@@ -12,4 +12,5 @@ public interface TenantService {
   public TenantResponseDTO createTenant(CreateTenantRequestDTO request);
   public Page<TenantResponseDTO> listTenants(int page, int size, String keyword, Boolean isActive);
   public TenantDetailResponseDTO getTenantDetail(UUID id);
+  public TenantResponseDTO updateTenantStatus(UUID id, boolean isActive);
 }

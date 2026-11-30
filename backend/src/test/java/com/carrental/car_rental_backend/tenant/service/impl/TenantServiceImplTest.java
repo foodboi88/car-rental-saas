@@ -1,6 +1,7 @@
 package com.carrental.car_rental_backend.tenant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,6 +59,7 @@ class TenantServiceImplTest {
   private static final String RAW_DOMAIN = "  RentCar.VN ";
   private static final String NORMALIZED_DOMAIN = "rentcar.vn";
   private static final UUID NEW_TENANT_ID = UUID.randomUUID();
+  private static final UUID EXISTING_TENANT_ID = UUID.randomUUID();
   private static final int DEFAULT_ROLE_COUNT = DefaultRole.values().length;
 
   @Mock
@@ -251,8 +254,68 @@ class TenantServiceImplTest {
   }
 
   // ---------------------------------------------------------------------------
+  // updateTenantStatus: khóa / mở nhà xe
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_lock_active_tenant_and_flush_before_mapping_response() {
+    Tenant activeTenant = buildExistingTenant(true);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(activeTenant));
+
+    TenantResponseDTO response = tenantService.updateTenantStatus(EXISTING_TENANT_ID, false);
+
+    assertFalse(activeTenant.isActive());
+    assertEquals(Boolean.FALSE, response.getIsActive());
+    verify(tenantRepository).flush();
+  }
+
+  @Test
+  void should_unlock_locked_tenant() {
+    Tenant lockedTenant = buildExistingTenant(false);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(lockedTenant));
+
+    TenantResponseDTO response = tenantService.updateTenantStatus(EXISTING_TENANT_ID, true);
+
+    assertTrue(lockedTenant.isActive());
+    assertEquals(Boolean.TRUE, response.getIsActive());
+    verify(tenantRepository).flush();
+  }
+
+  @Test
+  void should_return_current_status_without_flush_when_status_is_unchanged() {
+    Tenant lockedTenant = buildExistingTenant(false);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(lockedTenant));
+
+    TenantResponseDTO response = tenantService.updateTenantStatus(EXISTING_TENANT_ID, false);
+
+    assertEquals(Boolean.FALSE, response.getIsActive());
+    verify(tenantRepository, never()).flush();
+  }
+
+  @Test
+  void should_reject_status_change_when_tenant_does_not_exist() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.empty());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.updateTenantStatus(EXISTING_TENANT_ID, false));
+
+    assertEquals(ErrorCode.TENANT_NOT_FOUND, exception.getErrorCode());
+    verify(tenantRepository, never()).flush();
+  }
+
+  // ---------------------------------------------------------------------------
   // Helper dựng dữ liệu
   // ---------------------------------------------------------------------------
+
+  private Tenant buildExistingTenant(boolean isActive) {
+    return Tenant.builder()
+        .id(EXISTING_TENANT_ID)
+        .name("RentCar Existing")
+        .domain(NORMALIZED_DOMAIN)
+        .planTier(PlanTierTenant.FREE)
+        .isActive(isActive)
+        .build();
+  }
 
   private CreateTenantRequestDTO buildRequest(List<UUID> adminUserIds) {
     return CreateTenantRequestDTO.builder()

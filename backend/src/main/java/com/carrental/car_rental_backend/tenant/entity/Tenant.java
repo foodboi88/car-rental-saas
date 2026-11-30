@@ -64,4 +64,8 @@ public class Tenant {
   @UpdateTimestamp
   @Column(name = "updated_at")
   private Instant updatedAt;
+
+  public void changeActiveStatus(boolean isActive) {
+    this.isActive = isActive;
+  }
 }

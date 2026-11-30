@@ -182,6 +182,22 @@ public class TenantServiceImpl implements TenantService {
         .build();
   }
 
+  @Override
+  @Transactional
+  public TenantResponseDTO updateTenantStatus(UUID id, boolean isActive) {
+    Tenant tenant = this.tenantRepository.findById(id).orElseThrow(
+      () -> new AppException(ErrorCode.TENANT_NOT_FOUND)
+    );
+
+    if (tenant.isActive() == isActive) {
+      return toResponse(tenant);
+    }
+
+    tenant.changeActiveStatus(isActive);
+    this.tenantRepository.flush();
+    return toResponse(tenant);
+  }
+
   private List<User> validateAdminUsers(List<UUID> adminUserIds) {
     Set<UUID> uniqueAdminUserIds = new HashSet<>(adminUserIds);
     boolean hasDuplicateAdminIds = uniqueAdminUserIds.size() < adminUserIds.size();
