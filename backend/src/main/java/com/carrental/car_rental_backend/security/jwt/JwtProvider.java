@@ -55,7 +55,7 @@ public class JwtProvider {
       .claim(TokenType.CLAIM_TOKEN_TYPE, TokenType.TOKEN_TYPE_ACCESS)
       .claim(ClaimKey.EMAIL, email)
       .claim(ClaimKey.ROLE, roleCode)
-      .claim(ClaimKey.CURRENT_SESSION_ID, currentSessionId)
+      .claim(ClaimKey.CURRENT_SESSION_ID, currentSessionId.toString())
       .issuedAt(now)
       .expiration(expiryDate)
       .signWith(key);
@@ -78,7 +78,7 @@ public class JwtProvider {
     var builder = Jwts.builder()
       .subject(userId.toString())
       .claim(TokenType.CLAIM_TOKEN_TYPE, TokenType.TOKEN_TYPE_REFRESH)
-      .claim(ClaimKey.CURRENT_SESSION_ID, currentSessionId)
+      .claim(ClaimKey.CURRENT_SESSION_ID, currentSessionId.toString())
       .issuedAt(now)
       .expiration(expiryDate)
       .signWith(key);
@@ -137,4 +137,7 @@ public class JwtProvider {
     return this.refreshTokenExpirationMs / 1000;
   }
   
+  public long getRefreshTokenExpirationMs() {
+    return this.refreshTokenExpirationMs;
+  }
 }
