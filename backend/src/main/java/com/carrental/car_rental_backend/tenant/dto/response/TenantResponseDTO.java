@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.carrental.car_rental_backend.common.enums.plan_tier.PlanTierTenant;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,12 +22,7 @@ public class TenantResponseDTO {
   private String contactEmail;
   private String contactPhone;
   private PlanTierTenant planTier;
-  private boolean isActive;
+  private Boolean isActive;
   private Instant createdAt;
   private Instant updatedAt;
-
-  @JsonProperty("isActive")
-  public boolean isActive() {
-    return this.isActive;
-  }
 }
