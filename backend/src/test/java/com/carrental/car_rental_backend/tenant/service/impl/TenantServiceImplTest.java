@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,6 +28,11 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.carrental.car_rental_backend.account.entity.Permission;
@@ -45,6 +52,8 @@ import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.response.TenantAdminSummaryDTO;
+import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
 import com.carrental.car_rental_backend.tenant.entity.Tenant;
 import com.carrental.car_rental_backend.tenant.repository.TenantConfigRepository;
@@ -63,6 +72,8 @@ class TenantServiceImplTest {
   private static final UUID NEW_TENANT_ID = UUID.randomUUID();
   private static final UUID EXISTING_TENANT_ID = UUID.randomUUID();
   private static final int DEFAULT_ROLE_COUNT = DefaultRole.values().length;
+  /** Phải khớp MAX_PAGE_SIZE trong TenantServiceImpl (giới hạn size của GET danh sách). */
+  private static final int MAX_PAGE_SIZE = 100;
 
   @Mock
   private TenantRepository tenantRepository;
@@ -88,6 +99,8 @@ class TenantServiceImplTest {
   private ArgumentCaptor<List<RolePermission>> rolePermissionsCaptor;
   @Captor
   private ArgumentCaptor<List<UserTenant>> membershipsCaptor;
+  @Captor
+  private ArgumentCaptor<Pageable> pageableCaptor;
 
   // ---------------------------------------------------------------------------
   // Các ca bị từ chối: phải ném đúng mã lỗi và KHÔNG có lần ghi nào
@@ -276,6 +289,157 @@ class TenantServiceImplTest {
   }
 
   // ---------------------------------------------------------------------------
+  // listTenants: phân trang, tìm kiếm, lọc
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_reject_negative_page_without_querying_database() {
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.listTenants(-1, 10, null, null));
+
+    assertEquals(ErrorCode.BAD_REQUEST, exception.getErrorCode());
+    verifyNoInteractions(tenantRepository);
+  }
+
+  @Test
+  void should_reject_page_size_zero() {
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.listTenants(0, 0, null, null));
+
+    assertEquals(ErrorCode.BAD_REQUEST, exception.getErrorCode());
+    verifyNoInteractions(tenantRepository);
+  }
+
+  @Test
+  void should_reject_page_size_above_maximum() {
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.listTenants(0, MAX_PAGE_SIZE + 1, null, null));
+
+    assertEquals(ErrorCode.BAD_REQUEST, exception.getErrorCode());
+    verifyNoInteractions(tenantRepository);
+  }
+
+  @Test
+  void should_accept_page_size_equal_to_maximum() {
+    stubEmptySearch();
+
+    tenantService.listTenants(0, MAX_PAGE_SIZE, null, null);
+
+    verify(tenantRepository).searchTenants(isNull(), isNull(), pageableCaptor.capture());
+    assertEquals(MAX_PAGE_SIZE, pageableCaptor.getValue().getPageSize());
+  }
+
+  @Test
+  void should_request_page_newest_first_with_id_as_tie_breaker() {
+    stubEmptySearch();
+
+    tenantService.listTenants(2, 20, null, null);
+
+    verify(tenantRepository).searchTenants(isNull(), isNull(), pageableCaptor.capture());
+    Pageable pageable = pageableCaptor.getValue();
+    assertEquals(2, pageable.getPageNumber());
+    assertEquals(20, pageable.getPageSize());
+    assertEquals(Sort.by(Sort.Direction.DESC, "createdAt", "id"), pageable.getSort());
+  }
+
+  @Test
+  void should_search_with_trimmed_lowercase_contains_pattern() {
+    stubEmptySearch();
+
+    tenantService.listTenants(0, 10, "  RentCar HN ", null);
+
+    verify(tenantRepository).searchTenants(eq("%rentcar hn%"), isNull(), any(Pageable.class));
+  }
+
+  @Test
+  void should_not_filter_by_keyword_when_keyword_is_blank() {
+    stubEmptySearch();
+
+    tenantService.listTenants(0, 10, "   ", null);
+
+    verify(tenantRepository).searchTenants(isNull(), isNull(), any(Pageable.class));
+  }
+
+  @Test
+  void should_pass_active_filter_to_repository() {
+    stubEmptySearch();
+
+    tenantService.listTenants(0, 10, null, false);
+
+    verify(tenantRepository).searchTenants(isNull(), eq(false), any(Pageable.class));
+  }
+
+  @Test
+  void should_map_found_tenants_to_response_and_keep_paging_totals() {
+    Tenant tenant = buildExistingTenant(true);
+    Pageable requested = PageRequest.of(0, 1);
+    when(tenantRepository.searchTenants(any(), any(), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(tenant), requested, 3));
+
+    Page<TenantResponseDTO> result = tenantService.listTenants(0, 1, null, null);
+
+    assertEquals(1, result.getContent().size());
+    assertEquals(EXISTING_TENANT_ID, result.getContent().get(0).getId());
+    assertEquals("RentCar Existing", result.getContent().get(0).getName());
+    assertEquals(3, result.getTotalElements());
+    assertEquals(3, result.getTotalPages());
+  }
+
+  // ---------------------------------------------------------------------------
+  // getTenantDetail: hồ sơ kèm danh sách chủ
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_return_tenant_detail_with_its_tenant_admins() {
+    Tenant tenant = buildExistingTenant(true);
+    Role adminRole = Role.builder().id(UUID.randomUUID()).tenantId(EXISTING_TENANT_ID)
+        .code(RoleConstant.TENANT_ADMIN).build();
+    User activeOwner = buildUser(true, false);
+    User lockedOwner = buildUser(false, false);
+    List<UUID> ownerIds = List.of(activeOwner.getId(), lockedOwner.getId());
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(buildMembership(activeOwner, adminRole), buildMembership(lockedOwner, adminRole)));
+    when(userRepository.findAllById(ownerIds)).thenReturn(List.of(activeOwner, lockedOwner));
+
+    TenantDetailResponseDTO detail = tenantService.getTenantDetail(EXISTING_TENANT_ID);
+
+    assertEquals(EXISTING_TENANT_ID, detail.getTenant().getId());
+    assertEquals(2, detail.getTenantAdmins().size());
+    TenantAdminSummaryDTO firstAdmin = detail.getTenantAdmins().get(0);
+    assertEquals(activeOwner.getId(), firstAdmin.getUserId());
+    assertEquals(activeOwner.getEmail(), firstAdmin.getEmail());
+    assertEquals(activeOwner.getFullname(), firstAdmin.getFullName());
+    assertEquals(Boolean.TRUE, firstAdmin.getIsActive());
+    assertEquals(Boolean.FALSE, detail.getTenantAdmins().get(1).getIsActive());
+  }
+
+  @Test
+  void should_return_empty_admin_list_when_tenant_has_no_admin_role() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.empty());
+
+    TenantDetailResponseDTO detail = tenantService.getTenantDetail(EXISTING_TENANT_ID);
+
+    assertTrue(detail.getTenantAdmins().isEmpty());
+    verifyNoInteractions(userTenantRepository, userRepository);
+  }
+
+  @Test
+  void should_reject_detail_when_tenant_does_not_exist() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.empty());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.getTenantDetail(EXISTING_TENANT_ID));
+
+    assertEquals(ErrorCode.TENANT_NOT_FOUND, exception.getErrorCode());
+    verifyNoInteractions(roleRepository, userTenantRepository, userRepository);
+  }
+
+  // ---------------------------------------------------------------------------
   // updateTenantStatus: khóa / mở nhà xe
   // ---------------------------------------------------------------------------
 
@@ -425,6 +589,18 @@ class TenantServiceImplTest {
         .logoUrl(logoUrl)
         .contactEmail(contactEmail)
         .contactPhone(contactPhone)
+        .build();
+  }
+
+  private void stubEmptySearch() {
+    when(tenantRepository.searchTenants(any(), any(), any(Pageable.class))).thenReturn(Page.empty());
+  }
+
+  private static UserTenant buildMembership(User user, Role role) {
+    return UserTenant.builder()
+        .tenantId(EXISTING_TENANT_ID)
+        .userId(user.getId())
+        .roleId(role.getId())
         .build();
   }
 
