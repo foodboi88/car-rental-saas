@@ -214,6 +214,26 @@ class TenantServiceImplTest {
   }
 
   @Test
+  void should_trim_name_and_store_null_for_blank_optional_fields_when_creating() {
+    User admin = buildUser(true, false);
+    CreateTenantRequestDTO request = buildRequest(List.of(admin.getId()));
+    request.setName("  RentCar Test  ");
+    request.setLogoUrl("");
+    request.setContactPhone("   ");
+    request.setContactEmail(null);
+    stubSuccessfulCreation(request, List.of(admin));
+
+    tenantService.createTenant(request);
+
+    verify(tenantRepository).save(tenantCaptor.capture());
+    Tenant savedTenant = tenantCaptor.getValue();
+    assertEquals("RentCar Test", savedTenant.getName());
+    assertNull(savedTenant.getLogoUrl());
+    assertNull(savedTenant.getContactEmail());
+    assertNull(savedTenant.getContactPhone());
+  }
+
+  @Test
   void should_create_three_default_roles_with_all_their_permissions() {
     User admin = buildUser(true, false);
     CreateTenantRequestDTO request = buildRequest(List.of(admin.getId()));

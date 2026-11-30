@@ -76,10 +76,10 @@ public class TenantServiceImpl implements TenantService {
     Map<String, Permission> permissionsByCode = loadRequiredPermissions();
 
     Tenant tenant = Tenant.builder()
-        .name(request.getName())
-        .logoUrl(request.getLogoUrl())
-        .contactEmail(request.getContactEmail())
-        .contactPhone(request.getContactPhone())
+        .name(request.getName().trim())
+        .logoUrl(blankToNull(request.getLogoUrl()))
+        .contactEmail(blankToNull(request.getContactEmail()))
+        .contactPhone(blankToNull(request.getContactPhone()))
         .domain(domain)
         .planTier(PlanTierTenant.FREE)
         .isActive(true)

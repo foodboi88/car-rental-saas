@@ -255,7 +255,7 @@ Không sửa GlobalExceptionHandler trong phạm vi này. Handler hiện có x�
 4. **Kiểm tra bộ permission khởi tạo:** tra permission từ danh mục chung; thiếu mã cần thiết thì báo lỗi hệ thống, không tạo role với bộ quyền thiếu.
 
 Bước 1 và 2 độc lập nên đổi thứ tự cũng được. Code hiện kiểm tra domain trước, rồi gom bước 1 và 3 vào `validateAdminUsers` để giữ ràng buộc thứ tự giữa chúng. Bước 4 nằm trong `loadRequiredPermissions`. Hai method này trả kết quả qua giá trị trả về, không lưu vào field của Service.
-5. **Tạo Tenant:** gán `name`, `domain`, `logoUrl`, `contactEmail`, `contactPhone` và các mặc định `FREE`, `true`, JSON `{}`. Lưu để lấy ID dùng cho dữ liệu phụ thuộc. `adminUserIds` được dùng ở bước gán chủ.
+5. **Tạo Tenant:** gán `name`, `domain`, `logoUrl`, `contactEmail`, `contactPhone` và các mặc định `FREE`, `true`, JSON `{}`. Từ 30/11: `name` được `trim()`, ba trường liên hệ qua `blankToNull` (rỗng hoặc toàn khoảng trắng thành `null`), giống API sửa hồ sơ. Lưu để lấy ID dùng cho dữ liệu phụ thuộc. `adminUserIds` được dùng ở bước gán chủ.
 6. **Tạo TenantConfig:** dùng đúng ID đó, gán 30 phút, 100.000 đồng và 5%.
 7. **Tạo ba role:** cùng tenantId mới, code TENANT_ADMIN/STAFF/SALE; đánh dấu role mặc định theo thiết kế, giữ lại ID từng role.
 8. **Tạo role_permissions:** ghép ID role mới với ID permission đã có theo bộ quyền tương ứng.
