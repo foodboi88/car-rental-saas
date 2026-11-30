@@ -10,7 +10,7 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 | `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Ngày 29/11 (`1128807`): thêm lọc tùy chọn theo `keyword` (khớp một phần `name`/`domain`, không phân biệt hoa thường) và `isActive`, đã smoke test. |
 | `GET /api/v1/tenants/{id}` | Đã triển khai ở `035d961` (29/11), đã smoke test. Chỉ Super Admin. Trả `tenant` (dùng lại `TenantResponseDTO`) và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Xem mục "Chi tiết nhà xe". |
 | `PATCH /api/v1/tenants/{id}` | Đề xuất cập nhật hồ sơ. Cần chốt trường nào được sửa, quy tắc cho giá trị rỗng và cách xử lý domain. |
-| `PATCH /api/v1/tenants/{id}/status` | Đề xuất khóa hoặc mở khóa. Cần chốt tác động lên người đang làm việc trong nhà xe và ca kiểm thử với Auth. |
+| `PATCH /api/v1/tenants/{id}/status` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin khóa hoặc mở khóa bằng body `{ "isActive": ... }`; gửi trạng thái trùng trả `200` mà không ghi DB. Xem mục "Khóa và mở nhà xe". |
 | Gói cước, cấu hình vận hành, role và permission | Cần đặc tả riêng cho từng luồng và quyền gọi. |
 
 Car Rental SaaS là modular monolith cho nhiều nhà xe và chi nhánh. `SUPER_ADMIN` quản trị toàn hệ thống. `TENANT_ADMIN`, `STAFF` và `SALE` có vai trò theo từng nhà xe. Auth phụ trách phiên và Tenant Picker, còn Account phụ trách tài khoản. Luồng Tenant Picker đọc các nhà xe được gán cho người đăng nhập. API danh sách quản trị phục vụ Super Admin trên toàn hệ thống. [Kiến trúc](../../overviews/Architecture-Diagram.md) · [Phân quyền theo tenant và chi nhánh](../../overviews/Multi-Tenant-Multi-Branch.md)
@@ -569,6 +569,63 @@ Smoke test ngày 29/11:
 **Câu tự kiểm tra:** Nếu đặt `@PreAuthorize` ở mức class thay vì từng method, endpoint thêm sau này an toàn hơn hay dễ lỗi hơn? `findAllById` có giữ thứ tự theo list ID truyền vào không?
 
 Từ khóa tra cứu gồm `Java Optional orElseThrow`, `Spring Data derived query findByAnd`, `Java Stream map toList`, `N+1 query problem JPA`, `Spring PathVariable UUID` và `Lombok Boolean getter Jackson`.
+
+## Khóa và mở nhà xe
+
+Thêm ngày 30/11/2026. Super Admin tạm ngưng một nhà xe (ví dụ quá hạn thanh toán) hoặc cho hoạt động lại. Giống bấm nút thang máy lên tầng 5 khi đèn đã sáng: bấm thêm không báo lỗi, thang vẫn lên tầng 5.
+
+### Quyết định đã chốt
+
+| Nội dung | Quy tắc |
+|---|---|
+| Quyền | Chỉ `SUPER_ADMIN` |
+| Đường dẫn | `PATCH /api/v1/tenants/{id}/status`, body `{ "isActive": true/false }` |
+| Thành công | `200`, `ApiResponse<TenantResponseDTO>` với trạng thái sau khi cập nhật |
+| Trạng thái gửi lên trùng trạng thái hiện tại | `200`, không ghi DB, `updatedAt` giữ nguyên (idempotent) |
+| Thiếu `isActive` / sai kiểu | `400 VALIDATION_ERROR` / `400 MALFORMED_JSON` |
+| Không tìm thấy | `404 TENANT_NOT_FOUND` |
+| Lý do khóa | Không nhận. Bảng `tenants` không có cột lưu, chưa có yêu cầu (YAGNI) |
+| Người đang làm việc trong nhà xe bị khóa | Không cần code thêm: filter JWT nạp lại nhà xe mỗi request và trả `403` ([CustomUserDetailsServiceImpl.java:55](../../../backend/src/main/java/com/carrental/car_rental_backend/auth/service/impl/CustomUserDetailsServiceImpl.java#L55)); `select-tenant` cũng chặn |
+
+### Cấu trúc file
+
+| File | Nội dung |
+|---|---|
+| `tenant/dto/request/UpdateTenantStatusRequestDTO.java` | `@NotNull Boolean isActive`. Phải dùng `Boolean`: với `boolean`, body `{}` thành `false` và nhà xe bị khóa im lặng; `@NotNull` trên kiểu nguyên thủy không có tác dụng |
+| `Tenant` (entity) | `public void changeActiveStatus(boolean isActive)`. Không thêm `@Setter` cho cả class vì sẽ mở quyền sửa `id`, `domain`, `planTier` |
+| `TenantService` / `Impl` | `TenantResponseDTO updateTenantStatus(UUID id, boolean isActive)`, `@Transactional` (không `readOnly`) |
+| `TenantController` | `@PatchMapping("/{id}/status")`, `@PreAuthorize("hasRole('SUPER_ADMIN')")`, `@Valid @RequestBody`, truyền `request.getIsActive()` xuống Service |
+
+### Thuật toán Service
+
+1. `findById(id)`, không có thì ném `AppException(ErrorCode.TENANT_NOT_FOUND)`.
+2. Nếu `tenant.isActive() == isActive` thì trả `toResponse(tenant)` ngay.
+3. `tenant.changeActiveStatus(isActive)`. Không gọi `save`: entity đang được quản lý trong transaction, Hibernate tự sinh `UPDATE` (dirty checking).
+4. `tenantRepository.flush()` rồi `toResponse(tenant)`. `@UpdateTimestamp` chỉ gán `updatedAt` lúc flush; map trước flush thì response mang giờ cũ.
+
+### Tự kiểm chứng
+
+Smoke test ngày 30/11 trên nhà xe thử, chủ là `admin@rentcarhanoi.vn`:
+
+| Ca thử | Kết quả |
+|---|---|
+| Khóa | `200`, `isActive: false`, `updatedAt` mới |
+| Khóa lần nữa | `200`, `updatedAt` giữ nguyên |
+| Chủ dùng token đã chọn nhà xe từ trước khi khóa | `403 "Nhà xe của bạn đang chọn đã bị khóa"` |
+| Chủ chọn lại nhà xe đang khóa | `403` |
+| Mở khóa, chủ chọn lại nhà xe | `200`, `200` |
+| Body `{}` | `400 VALIDATION_ERROR`, DB không đổi |
+| `{"isActive": "abc"}` | `400 MALFORMED_JSON` |
+| UUID không tồn tại / `abc` | `404 TENANT_NOT_FOUND` / `400` |
+| Token `TENANT_ADMIN` / không token | `403` / `401`, DB không đổi |
+
+Unit test trong `TenantServiceImplTest`: khóa, mở, trạng thái trùng không gọi `flush`, không tìm thấy nhà xe.
+
+**Lỗi đã gặp khi tự viết:** thiếu `@Transactional` trên method mới. API vẫn chạy đúng vì `open-in-view` mặc định giữ persistence context suốt request, và `flush()` của repository tự mở transaction riêng. Tắt `open-in-view` thì entity bị detached, API trả `200` nhưng DB không đổi. Unit test dùng mock không bắt được lỗi này; chỉ đọc code hoặc integration test mới thấy.
+
+**Câu tự kiểm tra:** Nếu bỏ bước 2, gửi trạng thái trùng có sinh câu `UPDATE` không, và `updatedAt` có đổi không?
+
+Từ khóa tra cứu gồm `idempotent HTTP PATCH`, `Hibernate dirty checking managed entity`, `Spring open-in-view detached entity`, `Hibernate UpdateTimestamp flush` và `JPA entity setter vs domain method`.
 
 ## Review chéo với Claude Code
 
