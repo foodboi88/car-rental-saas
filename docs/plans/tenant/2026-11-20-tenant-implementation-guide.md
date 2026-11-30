@@ -255,7 +255,7 @@ Không sửa GlobalExceptionHandler trong phạm vi này. Handler hiện có x�
 4. **Kiểm tra bộ permission khởi tạo:** tra permission từ danh mục chung; thiếu mã cần thiết thì báo lỗi hệ thống, không tạo role với bộ quyền thiếu.
 
 Bước 1 và 2 độc lập nên đổi thứ tự cũng được. Code hiện kiểm tra domain trước, rồi gom bước 1 và 3 vào `validateAdminUsers` để giữ ràng buộc thứ tự giữa chúng. Bước 4 nằm trong `loadRequiredPermissions`. Hai method này trả kết quả qua giá trị trả về, không lưu vào field của Service.
-5. **Tạo Tenant:** gán `name`, `domain`, `logoUrl`, `contactEmail`, `contactPhone` và các mặc định `FREE`, `true`, JSON `{}`. Từ 30/11: `name` được `trim()`, ba trường liên hệ qua `blankToNull` (rỗng hoặc toàn khoảng trắng thành `null`), giống API sửa hồ sơ. Lưu để lấy ID dùng cho dữ liệu phụ thuộc. `adminUserIds` được dùng ở bước gán chủ.
+5. **Tạo Tenant:** gán `name`, `domain`, `logoUrl`, `contactEmail`, `contactPhone` và các mặc định `FREE`, `true`, JSON `{}`. Từ 30/11: `name` được `trim()`, ba trường liên hệ qua `blankToNull` (rỗng hoặc toàn khoảng trắng thành `null`; riêng `contactEmail` toàn khoảng trắng bị `@Email` trả `400` trước khi vào Service), giống API sửa hồ sơ. Lưu để lấy ID dùng cho dữ liệu phụ thuộc. `adminUserIds` được dùng ở bước gán chủ.
 6. **Tạo TenantConfig:** dùng đúng ID đó, gán 30 phút, 100.000 đồng và 5%.
 7. **Tạo ba role:** cùng tenantId mới, code TENANT_ADMIN/STAFF/SALE; đánh dấu role mặc định theo thiết kế, giữ lại ID từng role.
 8. **Tạo role_permissions:** ghép ID role mới với ID permission đã có theo bộ quyền tương ứng.
@@ -639,7 +639,7 @@ Thêm ngày 30/11/2026. Super Admin sửa thông tin hiển thị và liên hệ
 | Đường dẫn | `PUT /api/v1/tenants/{id}`, thay toàn bộ 4 trường hồ sơ |
 | Trường được sửa | `name` (bắt buộc), `logoUrl`, `contactEmail`, `contactPhone` |
 | Không sửa | `domain` (định danh, tài liệu còn mâu thuẫn subdomain/domain riêng), `planTier`, `settings`, `isActive` (luồng riêng). Gửi kèm trong body thì bị bỏ qua |
-| Giá trị rỗng | `name` được `trim()`; trường tùy chọn thiếu, `""` hoặc toàn khoảng trắng lưu `null`, có nội dung thì `trim()` |
+| Giá trị rỗng | `name` được `trim()`; trường tùy chọn thiếu, `""` hoặc toàn khoảng trắng lưu `null`, có nội dung thì `trim()`. Ngoại lệ: `contactEmail` toàn khoảng trắng bị `@Email` trả `400 VALIDATION_ERROR` |
 | Thành công | `200`, `ApiResponse<TenantResponseDTO>` |
 | Nhà xe đang khóa | Vẫn sửa được: khóa chỉ chặn người dùng của nhà xe, Super Admin cần cập nhật liên hệ trước khi mở |
 | Gửi lại y hệt dữ liệu cũ | `200`, không sinh `UPDATE`, `updatedAt` giữ nguyên nhờ dirty checking; không cần nhánh so sánh riêng |
