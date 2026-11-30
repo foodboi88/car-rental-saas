@@ -79,9 +79,11 @@ public final class ClientInfoExtractor {
     }
 
     String xRealIp = request.getHeader("X-Real-IP");
-    if (StringUtils.hasText(xRealIp) && !"unknown".equalsIgnoreCase(xRealIp)) {
+    if (StringUtils.hasText(xRealIp)) {
       String trimmedXRealIp = xRealIp.trim();
-      return truncate(trimmedXRealIp, MAX_IP_LENGTH);
+      if (!"unknown".equalsIgnoreCase(trimmedXRealIp)) {
+        return truncate(trimmedXRealIp, MAX_IP_LENGTH);
+      }
     }
 
     String remoteAddr = request.getRemoteAddr();

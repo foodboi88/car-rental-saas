@@ -40,7 +40,7 @@ public class SecurityConfig {
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
     CorsConfiguration configuration = new CorsConfiguration();
-    configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Active-Branch-Id", "X-Requested-With", "Accept"));
+    configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "X-Tenant-Id"));
     configuration.setAllowedOrigins(List.of("http://localhost:4200"));
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
     configuration.setAllowCredentials(true);
@@ -60,7 +60,7 @@ public class SecurityConfig {
       .addFilterBefore(this.jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
       .authorizeHttpRequests(auth -> auth
         // Public Endpoints (Không cần đăng nhập)
-        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh-token").permitAll()
+        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/refresh-token").permitAll()
         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
         // Tất cả request khác bắt buộc phải đăng nhập
         .anyRequest().authenticated()
