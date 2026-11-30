@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.carrental.car_rental_backend.common.dto.ApiResponse;
 import com.carrental.car_rental_backend.common.dto.PageResponse;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantStatusRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
@@ -70,5 +72,13 @@ public class TenantController {
       @PathVariable(name = "id") UUID id, @Valid @RequestBody UpdateTenantStatusRequestDTO request) {
     TenantResponseDTO response = this.tenantService.updateTenantStatus(id, request.getIsActive());
     return ResponseEntity.ok(ApiResponse.success(response, "Cập nhật trạng thái nhà xe thành công"));
+  }
+
+  @PutMapping("/{id}")
+  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  public ResponseEntity<ApiResponse<TenantResponseDTO>> updateTenant(
+      @PathVariable(name = "id") UUID id, @Valid @RequestBody UpdateTenantRequestDTO request) {
+    TenantResponseDTO response = this.tenantService.updateTenant(id, request);
+    return ResponseEntity.ok(ApiResponse.success(response, "Cập nhật hồ sơ nhà xe thành công"));
   }
 }

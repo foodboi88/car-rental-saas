@@ -35,6 +35,7 @@ import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantAdminSummaryDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
@@ -163,8 +164,7 @@ public class TenantServiceImpl implements TenantService {
   @Override
   @Transactional(readOnly = true)
   public TenantDetailResponseDTO getTenantDetail(UUID id) {
-    Tenant tenant = this.tenantRepository.findById(id)
-        .orElseThrow(() -> new AppException(ErrorCode.TENANT_NOT_FOUND));
+    Tenant tenant = findTenantOrThrow(id);
     Optional<Role> adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN);
 
     List<TenantAdminSummaryDTO> tenantAdmins = List.of();
@@ -185,15 +185,28 @@ public class TenantServiceImpl implements TenantService {
   @Override
   @Transactional
   public TenantResponseDTO updateTenantStatus(UUID id, boolean isActive) {
-    Tenant tenant = this.tenantRepository.findById(id).orElseThrow(
-      () -> new AppException(ErrorCode.TENANT_NOT_FOUND)
-    );
+    Tenant tenant = findTenantOrThrow(id);
 
     if (tenant.isActive() == isActive) {
       return toResponse(tenant);
     }
 
     tenant.changeActiveStatus(isActive);
+    this.tenantRepository.flush();
+    return toResponse(tenant);
+  }
+
+  @Override
+  @Transactional
+  public TenantResponseDTO updateTenant(UUID id, UpdateTenantRequestDTO request) {
+    Tenant tenant = findTenantOrThrow(id);
+    tenant.updateProfile(
+      request.getName().trim(),
+      blankToNull(request.getLogoUrl()),
+      blankToNull(request.getContactEmail()),
+      blankToNull(request.getContactPhone())
+    );
+
     this.tenantRepository.flush();
     return toResponse(tenant);
   }
@@ -223,6 +236,11 @@ public class TenantServiceImpl implements TenantService {
     return adminUsers;
   }
 
+  private Tenant findTenantOrThrow(UUID id) {
+    return this.tenantRepository.findById(id)
+        .orElseThrow(() -> new AppException(ErrorCode.TENANT_NOT_FOUND));
+  }
+
   private Map<String, Permission> loadRequiredPermissions() {
     Set<String> requiredCodes = new HashSet<>();
     for (DefaultRole defaultRole : DefaultRole.values()) {
@@ -242,6 +260,14 @@ public class TenantServiceImpl implements TenantService {
     }
 
     return permissionsByCode;
+  }
+
+  private static String blankToNull(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+
+    return value.trim();
   }
 
   private static TenantResponseDTO toResponse(Tenant tenant) {

@@ -9,7 +9,7 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 | `POST /api/v1/tenants` | Đã triển khai ở commit `fe5f153` trên `feature/huynq7`. Super Admin tạo nhà xe, bộ cấu hình, role, quyền và gán chủ từ các tài khoản có sẵn. Ngày 26–27/11 đã refactor: dùng `@Transactional` của Spring, rút gọn kiểm tra tài khoản tồn tại, tách `validateAdminUsers`, `loadRequiredPermissions` và `toResponse`. Hành vi và hợp đồng lỗi không đổi. Ngày 29/11 (`e82d15b`): chuẩn hóa domain bằng `trim()` + chữ thường, chặn tài khoản Super Admin làm chủ. Đã smoke test trên Swagger. |
 | `GET /api/v1/tenants` | Đã triển khai: `PageResponse` ở `c81562a`, Service ở `f96eacd`, Controller ở `aa9798c`. Đã smoke test trên Swagger ngày 28/11. Ngày 29/11 (`1128807`): thêm lọc tùy chọn theo `keyword` (khớp một phần `name`/`domain`, không phân biệt hoa thường) và `isActive`, đã smoke test. |
 | `GET /api/v1/tenants/{id}` | Đã triển khai ở `035d961` (29/11), đã smoke test. Chỉ Super Admin. Trả `tenant` (dùng lại `TenantResponseDTO`) và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Xem mục "Chi tiết nhà xe". |
-| `PATCH /api/v1/tenants/{id}` | Đề xuất cập nhật hồ sơ. Cần chốt trường nào được sửa, quy tắc cho giá trị rỗng và cách xử lý domain. |
+| `PUT /api/v1/tenants/{id}` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin sửa hồ sơ (`name`, `logoUrl`, `contactEmail`, `contactPhone`), thay toàn bộ; không sửa `domain`. Xem mục "Sửa hồ sơ nhà xe". |
 | `PATCH /api/v1/tenants/{id}/status` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin khóa hoặc mở khóa bằng body `{ "isActive": ... }`; gửi trạng thái trùng trả `200` mà không ghi DB. Xem mục "Khóa và mở nhà xe". |
 | Gói cước, cấu hình vận hành, role và permission | Cần đặc tả riêng cho từng luồng và quyền gọi. |
 
@@ -626,6 +626,63 @@ Unit test trong `TenantServiceImplTest`: khóa, mở, trạng thái trùng khôn
 **Câu tự kiểm tra:** Nếu bỏ bước 2, gửi trạng thái trùng có sinh câu `UPDATE` không, và `updatedAt` có đổi không?
 
 Từ khóa tra cứu gồm `idempotent HTTP PATCH`, `Hibernate dirty checking managed entity`, `Spring open-in-view detached entity`, `Hibernate UpdateTimestamp flush` và `JPA entity setter vs domain method`.
+
+## Sửa hồ sơ nhà xe
+
+Thêm ngày 30/11/2026. Super Admin sửa thông tin hiển thị và liên hệ của một nhà xe: tên, logo, email, số điện thoại. Giống viết lại tấm danh thiếp: in lại cả tấm, ô nào để trống thì tấm mới không có ô đó.
+
+### Quyết định đã chốt
+
+| Nội dung | Quy tắc |
+|---|---|
+| Quyền | Chỉ `SUPER_ADMIN` |
+| Đường dẫn | `PUT /api/v1/tenants/{id}`, thay toàn bộ 4 trường hồ sơ |
+| Trường được sửa | `name` (bắt buộc), `logoUrl`, `contactEmail`, `contactPhone` |
+| Không sửa | `domain` (định danh, tài liệu còn mâu thuẫn subdomain/domain riêng), `planTier`, `settings`, `isActive` (luồng riêng). Gửi kèm trong body thì bị bỏ qua |
+| Giá trị rỗng | `name` được `trim()`; trường tùy chọn thiếu, `""` hoặc toàn khoảng trắng lưu `null`, có nội dung thì `trim()` |
+| Thành công | `200`, `ApiResponse<TenantResponseDTO>` |
+| Nhà xe đang khóa | Vẫn sửa được: khóa chỉ chặn người dùng của nhà xe, Super Admin cần cập nhật liên hệ trước khi mở |
+| Gửi lại y hệt dữ liệu cũ | `200`, không sinh `UPDATE`, `updatedAt` giữ nguyên nhờ dirty checking; không cần nhánh so sánh riêng |
+| Không tìm thấy / sai dữ liệu | `404 TENANT_NOT_FOUND` / `400 VALIDATION_ERROR` hoặc `400 MALFORMED_JSON` |
+| Danh sách chủ | Không thuộc API này. Thêm/gỡ chủ là câu hỏi mở Q9, chờ trưởng nhóm chốt |
+
+### Cấu trúc file
+
+| File | Nội dung |
+|---|---|
+| `tenant/dto/request/UpdateTenantRequestDTO.java` | 4 field, validation và message giống `CreateTenantRequestDTO`. DTO riêng vì DTO tạo mới bắt buộc `domain` và `adminUserIds` |
+| `Tenant` (entity) | `public void updateProfile(String name, String logoUrl, String contactEmail, String contactPhone)`. Nhận chuỗi, không nhận DTO, để entity không phụ thuộc tầng request |
+| `TenantService` / `Impl` | `TenantResponseDTO updateTenant(UUID id, UpdateTenantRequestDTO request)`, `@Transactional` (không `readOnly`). Thêm `findTenantOrThrow(UUID id)` dùng chung cho 3 method và `blankToNull(String value)` |
+| `TenantController` | `@PutMapping("/{id}")`, `@PreAuthorize("hasRole('SUPER_ADMIN')")`, `@Valid @RequestBody UpdateTenantRequestDTO` |
+
+### Thuật toán Service
+
+1. `findTenantOrThrow(id)`.
+2. `tenant.updateProfile(request.getName().trim(), blankToNull(logoUrl), blankToNull(contactEmail), blankToNull(contactPhone))`. `trim()` trực tiếp an toàn vì `@NotBlank` đã chặn `null`. `blankToNull` cần thiết vì `@Email` coi `""` là hợp lệ.
+3. `tenantRepository.flush()` rồi `toResponse(tenant)`, cùng lý do `@UpdateTimestamp` như mục khóa/mở.
+
+### Tự kiểm chứng
+
+Smoke test ngày 30/11 trên nhà xe thử:
+
+| Ca thử | Kết quả |
+|---|---|
+| Sửa đủ 4 trường, body kèm `"domain"` lạ | `200`, domain trong DB không đổi |
+| Gửi lại y hệt | `200`, `updated_at` giữ nguyên |
+| `name` có khoảng trắng; `logoUrl: ""`, `contactPhone: "   "`, thiếu email | `name` được trim, 3 trường tùy chọn là `NULL` |
+| `name` toàn khoảng trắng / 256 ký tự / email sai | `400 VALIDATION_ERROR` kèm lỗi theo trường |
+| Body không phải JSON | `400 MALFORMED_JSON` |
+| UUID không tồn tại | `404 TENANT_NOT_FOUND` |
+| Nhà xe đang khóa | `200`, sửa được, trạng thái vẫn khóa |
+| Token `TENANT_ADMIN` / không token | `403` / `401` |
+
+Unit test trong `TenantServiceImplTest` (5 ca): sửa và trim tên kèm `flush`, trường tùy chọn rỗng thành `null`, trường tùy chọn có nội dung được trim, nhà xe khóa sửa được mà không đổi domain/gói/trạng thái, không tìm thấy nhà xe.
+
+**Lỗi đã gặp khi tự viết:** dùng `@PostMapping("/{id}")` thay cho `@PutMapping`. Code vẫn compile vì `PostMapping` đã import sẵn cho API tạo, nên chỉ review hoặc gọi thử mới thấy. Khi đổi sang `@PutMapping` lại quên import; `mvnw compile` báo `BUILD SUCCESS` vì bỏ qua biên dịch ("Nothing to compile"), lỗi chỉ hiện ở Problems của IDE.
+
+**Câu tự kiểm tra:** Nếu bỏ `flush()`, response sai ở trường nào? Vì sao `name` dùng `trim()` trực tiếp còn 3 trường kia qua `blankToNull`?
+
+Từ khóa tra cứu gồm `HTTP PUT vs PATCH semantics`, `Hibernate dirty checking no-op update`, `Jakarta Bean Validation Email empty string` và `Maven incremental compilation stale`.
 
 ## Review chéo với Claude Code
 

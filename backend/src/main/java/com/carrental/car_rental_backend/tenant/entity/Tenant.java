@@ -68,4 +68,11 @@ public class Tenant {
   public void changeActiveStatus(boolean isActive) {
     this.isActive = isActive;
   }
+
+  public void updateProfile(String name, String logoUrl, String contactEmail, String contactPhone) {
+    this.name = name;
+    this.logoUrl = logoUrl;
+    this.contactEmail = contactEmail;
+    this.contactPhone = contactPhone;
+  }
 }

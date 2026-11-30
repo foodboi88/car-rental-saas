@@ -2,6 +2,7 @@ package com.carrental.car_rental_backend.tenant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,6 +44,7 @@ import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
+import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantResponseDTO;
 import com.carrental.car_rental_backend.tenant.entity.Tenant;
 import com.carrental.car_rental_backend.tenant.repository.TenantConfigRepository;
@@ -304,6 +306,77 @@ class TenantServiceImplTest {
   }
 
   // ---------------------------------------------------------------------------
+  // updateTenant: sửa hồ sơ nhà xe (PUT, thay toàn bộ 4 trường hồ sơ)
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_update_profile_with_trimmed_name_and_flush_before_mapping_response() {
+    Tenant tenant = buildExistingTenant(true);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    UpdateTenantRequestDTO request = buildUpdateRequest(
+        "  RentCar Renamed  ", "https://cdn.test/logo.png", "lienhe@rentcar.vn", "0912345678");
+
+    TenantResponseDTO response = tenantService.updateTenant(EXISTING_TENANT_ID, request);
+
+    assertEquals("RentCar Renamed", tenant.getName());
+    assertEquals("https://cdn.test/logo.png", tenant.getLogoUrl());
+    assertEquals("lienhe@rentcar.vn", tenant.getContactEmail());
+    assertEquals("0912345678", tenant.getContactPhone());
+    assertEquals("RentCar Renamed", response.getName());
+    verify(tenantRepository).flush();
+  }
+
+  @Test
+  void should_store_null_when_optional_fields_are_empty_blank_or_missing() {
+    Tenant tenant = buildExistingTenant(true);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    UpdateTenantRequestDTO request = buildUpdateRequest("RentCar", "", null, "   ");
+
+    tenantService.updateTenant(EXISTING_TENANT_ID, request);
+
+    assertNull(tenant.getLogoUrl());
+    assertNull(tenant.getContactEmail());
+    assertNull(tenant.getContactPhone());
+  }
+
+  @Test
+  void should_trim_optional_fields_that_have_content() {
+    Tenant tenant = buildExistingTenant(true);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    UpdateTenantRequestDTO request = buildUpdateRequest("RentCar", null, null, "  0912345678  ");
+
+    tenantService.updateTenant(EXISTING_TENANT_ID, request);
+
+    assertEquals("0912345678", tenant.getContactPhone());
+  }
+
+  @Test
+  void should_allow_editing_locked_tenant_without_touching_domain_plan_or_status() {
+    Tenant lockedTenant = buildExistingTenant(false);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(lockedTenant));
+    UpdateTenantRequestDTO request = buildUpdateRequest("RentCar Locked", null, null, null);
+
+    TenantResponseDTO response = tenantService.updateTenant(EXISTING_TENANT_ID, request);
+
+    assertEquals("RentCar Locked", response.getName());
+    assertEquals(NORMALIZED_DOMAIN, lockedTenant.getDomain());
+    assertEquals(PlanTierTenant.FREE, lockedTenant.getPlanTier());
+    assertFalse(lockedTenant.isActive());
+  }
+
+  @Test
+  void should_reject_profile_update_when_tenant_does_not_exist() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.empty());
+    UpdateTenantRequestDTO request = buildUpdateRequest("RentCar", null, null, null);
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.updateTenant(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_NOT_FOUND, exception.getErrorCode());
+    verify(tenantRepository, never()).flush();
+  }
+
+  // ---------------------------------------------------------------------------
   // Helper dựng dữ liệu
   // ---------------------------------------------------------------------------
 
@@ -322,6 +395,16 @@ class TenantServiceImplTest {
         .name("RentCar Test")
         .domain(RAW_DOMAIN)
         .adminUserIds(adminUserIds)
+        .build();
+  }
+
+  private UpdateTenantRequestDTO buildUpdateRequest(
+      String name, String logoUrl, String contactEmail, String contactPhone) {
+    return UpdateTenantRequestDTO.builder()
+        .name(name)
+        .logoUrl(logoUrl)
+        .contactEmail(contactEmail)
+        .contactPhone(contactPhone)
         .build();
   }
 
