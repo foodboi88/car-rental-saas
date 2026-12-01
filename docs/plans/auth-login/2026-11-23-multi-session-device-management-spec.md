@@ -296,6 +296,7 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_cleanup
 ### 6.3 Luồng Tự động làm mới Token (`POST /api/v1/auth/refresh-token`)
 1. Đọc Refresh Token từ HttpOnly Cookie `@CookieValue(name = "refreshToken", required = false)`. Nếu rỗng $\rightarrow$ `401 UNAUTHORIZED`.
 2. Xác thực chữ ký & hạn token qua `jwtProvider.validateToken()`, kiểm tra `token_type == REFRESH`.
+   - **Lưu ý thiết kế (Không `revoke` DB khi `refreshToken` hết hạn):** Khi `validateToken()` phát hiện token hết hạn, lập tức trả `401 UNAUTHORIZED` ngay ở tầng CPU (**0 truy vấn DB**) mà **KHÔNG** cập nhật `is_revoked = true` trong `user_sessions` — vì: (a) phiên hết hạn đã tự vô hiệu hóa nhờ lọc `expires_at > now` trên mọi query và sẽ được `SessionCleanupTask` dọn sau 7 ngày audit; (b) bảo toàn ý nghĩa Audit Trail phân biệt *tự hết hạn* (`is_revoked = false, expires_at < now`) với *chủ động thu hồi* (`is_revoked = true`); (c) chống spam ghi DB bằng token cũ; và (d) tránh vô tình đá chết phiên đang sống hợp lệ nếu trình duyệt gửi nhầm bản `refreshToken` cũ trước khi trượt hạn Sliding Expiration *(chi tiết tại `Database-Schema.md` Mục 4.7 — Q&A #12)*.
 3. Trích xuất `userUUID`, `sessionUUID` (từ claim `current_session_id` — thiếu hoặc sai format UUID $\rightarrow$ `401`), `tenantId`, `activeBranchId`.
 4. Kiểm tra `User` tồn tại và `isActive == true` (không thỏa $\rightarrow$ `401 UNAUTHORIZED`).
 5. **Xác thực & Gia hạn trượt (Sliding Expiration):**

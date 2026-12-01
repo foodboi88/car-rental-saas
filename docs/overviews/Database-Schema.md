@@ -1074,4 +1074,32 @@ Khi sếp phát hiện nhân viên gian lận và bấm Khóa tài khoản:
    - Không cần mở nhiều tab hay nhiều máy: chỉ cần **1 tab trình duyệt duy nhất** khi nhân viên nghỉ tay 6 phút rồi bấm F5 / mở Dashboard, hàm `ngOnInit()` của Angular tự động bắn song song 4–5 API (`/me`, `/bookings`, `/vehicles`, `/branches`) trong **cùng 1 mili-giây** mang cùng `sessionId`.
    - Cả 4 luồng Tomcat cùng đọc thấy `last_active_at < threshold` và gọi `updateLastActiveIfStale`. Nhờ điều kiện `AND last_active_at < :threshold` ngay ở tầng SQL, chỉ **luồng #1** thực sự ghi đĩa (1 row updated); 3 luồng sau Postgres thấy `FALSE` nên bỏ qua ngay (0 rows updated), không xếp hàng ghi đè trùng lặp vô ích!
 
+---
+
+#### 12. "Khi `refreshToken` hết hạn, có đánh dấu `is_revoked = true` cho phiên đó trong DB không?"
+
+> **Dev hỏi:** *"Khi client gửi một `refreshToken` đã hết hạn vào `POST /api/v1/auth/refresh-token`, mình có nên bóc `sessionId` ra rồi `UPDATE user_sessions SET is_revoked = true` luôn cho phiên đó không?"*
+
+**Câu trả lời chuẩn Tech Lead: KHÔNG cần — và cố tình KHÔNG làm (4 lý do cốt lõi):**
+
+1. **Phiên đã tự hết hiệu lực 100% nhờ cột `expires_at`:**
+   - Hạn `exp` trong JWT `refreshToken` và cột `expires_at` trong bảng `user_sessions` được đồng bộ cùng một mốc thời gian (`refresh-token-expiration-ms`, mặc định 7 ngày).
+   - Toàn bộ các luồng trong hệ thống (`validateAndTouchSession`, `touchAndExtendSession`, đếm 5 thiết bị LRU khi login, `GET /api/v1/auth/sessions`) đều đã lọc cứng **`expires_at > now`** $\rightarrow$ phiên hết hạn không thể dùng lại, không hiện lên danh sách thiết bị đang hoạt động, và không chiếm slot trong giới hạn 5 thiết bị!
+
+2. **Giữ nguyên tính toàn vẹn của Audit Trail (Phân biệt "Tự hết hạn" vs "Bị thu hồi"):**
+   - `is_revoked = false` và `expires_at < now` $\rightarrow$ **Hết hạn tự nhiên (Expired)** do không sử dụng quá 7 ngày.
+   - `is_revoked = true` $\rightarrow$ **Chủ động bị thu hồi (Revoked)** do người dùng bấm Logout, bị đăng xuất từ xa, bị thuật toán LRU đào thải, hoặc bị Admin khóa tài khoản.
+   - Nếu gán `is_revoked = true` cho phiên hết hạn, đội vận hành/an ninh sẽ mất hoàn toàn khả năng phân biệt hai trạng thái này khi đối soát sự cố.
+
+3. **Chống tấn công spam ghi DB (Write DoS) bằng Token rác đã hết hạn:**
+   - Hiện tại khi `refreshToken` hết hạn, `JwtProvider.validateToken()` từ chối ngay trên tầng CPU (**0 truy vấn DB**, không mượn kết nối HikariCP) và trả `401 UNAUTHORIZED`.
+   - Nếu cứ nhận token hết hạn lại bắn lệnh `UPDATE` xuống PostgreSQL, kẻ xấu chỉ cần cầm 1 token cũ spam liên tục là có thể biến nó thành hàng nghìn lệnh ghi DB vô ích mỗi giây! *(Các bản ghi hết hạn sau khi quá cửa sổ lưu giữ vết audit 7 ngày sẽ được `SessionCleanupTask` lúc 02:00 sáng tự động dọn sạch).*
+
+4. **Tránh "đá chết oan" phiên đang sống hợp lệ trong mô hình Sliding Expiration:**
+   - Ngày 1, thiết bị A đăng nhập nhận `refreshToken_v1` (hạn ngày 8). Ngày 5, thiết bị A làm mới token nhận `refreshToken_v2` (kéo `expires_at` trong DB của cùng `sessionId` đó lên ngày 12).
+   - Nếu đến ngày 9 có request/tab cũ gửi nhầm `refreshToken_v1` (đã hết hạn ngày 8) mà Backend lại `revoke` cả `sessionId` đó $\rightarrow$ vô tình **giết oan luôn phiên đang hoạt động hợp lệ** đến ngày 12 của thiết bị A!
+
+* 🎫 **Ẩn dụ đời sống:** Thẻ gửi xe tháng ghi hạn đến ngày 30/11 thì sang 01/12 máy quẹt ở cổng **tự từ chối (`401`)** luôn — bảo vệ không cần chạy vào văn phòng gạch sổ *"Thu hồi thẻ"* (`is_revoked = true`), vừa tránh thao tác thừa, vừa phân biệt rạch ròi giữa **hết hạn tự nhiên** và **bị thu hồi thẻ**!
+
+
 
