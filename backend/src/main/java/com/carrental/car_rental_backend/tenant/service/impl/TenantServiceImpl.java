@@ -236,6 +236,26 @@ public class TenantServiceImpl implements TenantService {
     return getTenantDetail(id);
   }
 
+  @Override
+  @Transactional
+  public TenantDetailResponseDTO removeTenantAdmin(UUID id, UUID userId) {
+    findTenantOrThrow(id);
+    Role adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN)
+        .orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_ROLE_MISSING));
+    List<UserTenant> adminMemberships = this.userTenantRepository.findAllByTenantIdAndRoleId(id, adminRole.getId());
+    UserTenant targetMembership = adminMemberships.stream()
+        .filter(membership -> membership.getUserId().equals(userId))
+        .findFirst()
+        .orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_NOT_ASSIGNED));
+    if (adminMemberships.size() == 1) {
+      throw new AppException(ErrorCode.TENANT_LAST_ADMIN_CANNOT_BE_REMOVED);
+    }
+
+    this.userTenantRepository.delete(targetMembership);
+    this.tenantRepository.flush();
+    return getTenantDetail(id);
+  }
+
   private List<User> validateAdminUsers(List<UUID> adminUserIds) {
     Set<UUID> uniqueAdminUserIds = new HashSet<>(adminUserIds);
     boolean hasDuplicateAdminIds = uniqueAdminUserIds.size() < adminUserIds.size();

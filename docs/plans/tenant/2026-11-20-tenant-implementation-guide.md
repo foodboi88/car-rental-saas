@@ -12,7 +12,7 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 | `PUT /api/v1/tenants/{id}` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin sửa hồ sơ (`name`, `logoUrl`, `contactEmail`, `contactPhone`), thay toàn bộ; không sửa `domain`. Xem mục "Sửa hồ sơ nhà xe". |
 | `PATCH /api/v1/tenants/{id}/status` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin khóa hoặc mở khóa bằng body `{ "isActive": ... }`; gửi trạng thái trùng trả `200` mà không ghi DB. Xem mục "Khóa và mở nhà xe". |
 | `POST /api/v1/tenants/{id}/admins` | Đã triển khai ngày 01/12/2026, đã smoke test và có unit test. Super Admin thêm một `TENANT_ADMIN` cho nhà xe đã có; người đang là `STAFF`/`SALE` thì được nâng role. Trưởng nhóm chốt Super Admin phụ trách thêm/bớt `TENANT_ADMIN`; việc đặt ở module Tenant vẫn cần xác nhận. Xem mục "Thêm chủ nhà xe". |
-| `DELETE /api/v1/tenants/{id}/admins/{userId}` | Chưa có hướng dẫn. Đề xuất: xóa membership, chặn gỡ admin cuối cùng. Cùng chờ phân công như API thêm. |
+| `DELETE /api/v1/tenants/{id}/admins/{userId}` | Đã triển khai ngày 01/12/2026, đã smoke test và có unit test. Super Admin xóa membership `TENANT_ADMIN`, chặn gỡ admin cuối cùng; người bị gỡ mất quyền ở request kế tiếp. Xem mục "Gỡ chủ nhà xe". |
 | Sửa `keyword` chứa `%`/`_` | Có hướng dẫn ngày 01/12/2026, chưa triển khai. Đổi `LIKE` sang `LOCATE`. Xem "Bước 5. Sửa ký tự đại diện trong keyword" của mục "Danh sách nhà xe". |
 | Tìm và tạo tài khoản cho Super Admin | Chưa có API ở module nào. Màn tạo nhà xe cần để lấy `adminUserIds`. Chờ phân công (Q6 trong ghi chú bàn giao). |
 | Gói cước, cấu hình vận hành, role và permission | Cần đặc tả riêng cho từng luồng và quyền gọi. |
@@ -785,6 +785,75 @@ Unit test trong `TenantServiceImplTest` (11 ca, tổng 44): tạo membership đ�
 **Câu tự kiểm tra:** Ca nâng `staff@` lên admin không gọi `save()`. Câu `UPDATE` được sinh ra ở dòng nào?
 
 Từ khóa tra cứu gồm `Hibernate dirty checking managed entity`, `Spring Transactional self-invocation proxy` và `JPA composite primary key IdClass`.
+
+## Gỡ chủ nhà xe
+
+Thêm và triển khai ngày 01/12/2026. Super Admin gỡ một `TENANT_ADMIN` khỏi nhà xe, ví dụ chủ cũ nghỉ. Người bị gỡ mất quyền ngay ở request kế tiếp vì `CustomUserDetailsServiceImpl` kiểm tra membership mỗi request.
+
+### Quyết định áp dụng
+
+| Nội dung | Quy tắc |
+|---|---|
+| Quyền | Chỉ `SUPER_ADMIN` |
+| Đường dẫn | `DELETE /api/v1/tenants/{id}/admins/{userId}`, không có body |
+| Cách gỡ | **Xóa dòng `user_tenants`**, không hạ xuống `STAFF`: `STAFF` cần chi nhánh, hạ xuống sẽ thành tài khoản treo. Muốn giữ làm nhân viên thì chủ thêm lại qua module Account |
+| Người đó không phải admin của nhà xe (không thuộc nhà xe, hoặc đang là `STAFF`/`SALE`) | `404 TENANT_ADMIN_NOT_ASSIGNED`. Không đụng vào membership `STAFF`/`SALE` |
+| Gỡ admin cuối cùng | `409 TENANT_LAST_ADMIN_CANNOT_BE_REMOVED`: nhà xe không có admin thì không ai quản lý |
+| Nhà xe không tồn tại / thiếu role `TENANT_ADMIN` | `404 TENANT_NOT_FOUND` / `500 TENANT_ADMIN_ROLE_MISSING` (dùng lại) |
+| Nhà xe đang khóa | Vẫn gỡ được |
+| Thành công | `200`, `ApiResponse<TenantDetailResponseDTO>`, giống API thêm |
+
+### Cấu trúc file
+
+| File | Nội dung |
+|---|---|
+| `ErrorCode` | Thêm trước `TENANT_NOT_FOUND`: `TENANT_ADMIN_NOT_ASSIGNED("TENANT_ADMIN_NOT_ASSIGNED", "Tài khoản này không phải chủ của nhà xe", HttpStatus.NOT_FOUND)` và `TENANT_LAST_ADMIN_CANNOT_BE_REMOVED("TENANT_LAST_ADMIN_CANNOT_BE_REMOVED", "Không thể gỡ chủ cuối cùng của nhà xe", HttpStatus.CONFLICT)` |
+| `TenantService` / `Impl` | `TenantDetailResponseDTO removeTenantAdmin(UUID id, UUID userId)`, `@Override` và `@Transactional`. Không cần DTO request |
+| `TenantController` | `@DeleteMapping("/{id}/admins/{userId}")` (import mới `org.springframework.web.bind.annotation.DeleteMapping`), `@PreAuthorize("hasRole('SUPER_ADMIN')")`, tham số `@PathVariable(name = "id") UUID id, @PathVariable(name = "userId") UUID userId`, trả `ResponseEntity.ok(ApiResponse.success(response, "Gỡ chủ nhà xe thành công"))` |
+
+Không thêm query mới vào module Account: `findAllByTenantIdAndRoleId` đã có, một lần gọi cho cả danh sách admin (để đếm) lẫn dòng cần xóa.
+
+### Thuật toán Service
+
+| # | Việc | Tên biến, method, mã lỗi |
+|---|---|---|
+| 1 | Lấy nhà xe | `findTenantOrThrow(id);` |
+| 2 | Lấy role chủ | `Role adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN).orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_ROLE_MISSING));` |
+| 3 | Lấy mọi admin của nhà xe | `List<UserTenant> adminMemberships = this.userTenantRepository.findAllByTenantIdAndRoleId(id, adminRole.getId());` |
+| 4 | Tìm dòng của người cần gỡ | `UserTenant targetMembership = adminMemberships.stream().filter(membership -> membership.getUserId().equals(userId)).findFirst().orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_NOT_ASSIGNED));` |
+| 5 | Chặn gỡ người cuối | `if (adminMemberships.size() == 1)` thì `throw new AppException(ErrorCode.TENANT_LAST_ADMIN_CANNOT_BE_REMOVED);` |
+| 6 | Xóa | `this.userTenantRepository.delete(targetMembership);` |
+| 7 | Đẩy SQL trong transaction | `this.tenantRepository.flush();` |
+| 8 | Trả chi tiết mới | `return getTenantDetail(id);` |
+
+Ghi chú:
+- Bước 4 trước bước 5: gỡ một người không phải admin thì báo `404` đúng nghĩa, kể cả khi nhà xe chỉ có một admin.
+- Bước 4 chỉ tìm trong danh sách admin, nên người đang là `STAFF`/`SALE` không bao giờ bị xóa nhầm.
+- Bước 7 cần vì `delete` cũng chỉ ghi nhận trong persistence context. Không `flush`, query đọc danh sách ở bước 8 vẫn có thể thấy người vừa gỡ (Hibernate thường tự flush trước query JPQL cùng bảng, nhưng gọi tường minh thì không phụ thuộc vào điều đó).
+- Giới hạn đã biết: hai Super Admin cùng lúc gỡ hai admin cuối của một nhà xe thì cả hai đều qua bước 5 và nhà xe mất hết admin. Hiếm vì chỉ Super Admin gọi; chặn triệt để cần khóa dòng (`SELECT ... FOR UPDATE`). Các dòng `user_branches` cũ (nếu người đó từng là `STAFF`) không bị xóa, nhưng không còn tác dụng vì không còn membership.
+
+### Tự kiểm chứng
+
+| Ca thử | Mong đợi |
+|---|---|
+| Nhà xe có 2 admin, gỡ 1 | `200`, `tenantAdmins` còn 1, DB mất dòng `user_tenants` |
+| Gỡ tiếp người còn lại | `409 TENANT_LAST_ADMIN_CANNOT_BE_REMOVED` |
+| Gỡ `userId` đang là `STAFF` của nhà xe | `404 TENANT_ADMIN_NOT_ASSIGNED`, membership `STAFF` giữ nguyên |
+| Gỡ `userId` không thuộc nhà xe / không tồn tại | `404 TENANT_ADMIN_NOT_ASSIGNED` |
+| Nhà xe không tồn tại / `id=abc` | `404 TENANT_NOT_FOUND` / `400` |
+| Nhà xe đang khóa | `200` |
+| Người bị gỡ dùng token cũ đã chọn nhà xe đó gọi API | `401 AUTH_UNAUTHORIZED` "Người dùng không thuộc tenant này" ở request kế tiếp (trước khi gỡ cùng token đó nhận `403 AUTH_FORBIDDEN` vì không phải Super Admin) |
+| Token `TENANT_ADMIN` / không token | `403` / `401` |
+
+Kết quả smoke test ngày 01/12 trên các nhà xe thử: cả 10 ca trên đúng như mong đợi. Người bị gỡ (`staff@`) dùng token đã chọn nhà xe: trước khi gỡ nhận `403 AUTH_FORBIDDEN`, sau khi gỡ nhận `401 AUTH_UNAUTHORIZED`. Gỡ `sale@` đang là `STAFF` trả `404` và membership `STAFF` vẫn còn. Dữ liệu thử đã dọn.
+
+Unit test trong `TenantServiceImplTest` (9 ca, tổng 53): xóa đúng người; response còn admin kia; thứ tự `delete` → `flush` → đọc danh sách; nhà xe khóa vẫn gỡ được; từ chối admin cuối, người không phải admin, nhà xe một admin mà gỡ người ngoài vẫn báo `404` chứ không phải `409`, nhà xe không tồn tại, thiếu role. Kiểm 5 đột biến (đảo thứ tự kiểm tra, bỏ chặn admin cuối, bỏ `flush`, bỏ `delete`, `filter` lấy nhầm người đầu tiên), lần nào cũng có test đỏ.
+
+**Lỗi đã gặp khi tự viết:** đặt đường dẫn số ít `/{id}/admin/{userId}` trong khi API thêm dùng `/{id}/admins`. Compile vẫn qua, chỉ review hoặc gọi thử mới thấy (cùng kiểu lỗi `@PostMapping` ở mục sửa hồ sơ).
+
+**Câu tự kiểm tra:** Nếu đảo bước 5 lên trước bước 4, gỡ một `userId` không phải admin khỏi nhà xe chỉ có một admin sẽ trả mã lỗi nào, và vì sao sai?
+
+Từ khóa tra cứu gồm `HTTP DELETE response body 200 vs 204`, `Java Stream filter findFirst orElseThrow` và `Spring Data JPA delete flush`.
 
 ## Review chéo với Claude Code
 

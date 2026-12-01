@@ -758,8 +758,167 @@ class TenantServiceImplTest {
   }
 
   // ---------------------------------------------------------------------------
+  // removeTenantAdmin: Super Admin gỡ chủ khỏi nhà xe
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_delete_admin_membership_when_tenant_has_another_admin() {
+    Role adminRole = buildAdminRole();
+    UserTenant leavingAdmin = buildMembership(buildUser(true, false), adminRole);
+    UserTenant remainingAdmin = buildMembership(buildUser(true, false), adminRole);
+    stubRemoveAdminLookups(buildExistingTenant(true), adminRole,
+        List.of(leavingAdmin, remainingAdmin), List.of(remainingAdmin));
+
+    tenantService.removeTenantAdmin(EXISTING_TENANT_ID, leavingAdmin.getUserId());
+
+    verify(userTenantRepository).delete(leavingAdmin);
+    verify(userTenantRepository, never()).delete(remainingAdmin);
+  }
+
+  @Test
+  void should_return_tenant_detail_without_the_removed_admin() {
+    Role adminRole = buildAdminRole();
+    User remainingUser = buildUser(true, false);
+    UserTenant leavingAdmin = buildMembership(buildUser(true, false), adminRole);
+    UserTenant remainingAdmin = buildMembership(remainingUser, adminRole);
+    stubRemoveAdminLookups(buildExistingTenant(true), adminRole,
+        List.of(leavingAdmin, remainingAdmin), List.of(remainingAdmin));
+    when(userRepository.findAllById(List.of(remainingUser.getId()))).thenReturn(List.of(remainingUser));
+
+    TenantDetailResponseDTO detail = tenantService.removeTenantAdmin(
+        EXISTING_TENANT_ID, leavingAdmin.getUserId());
+
+    assertEquals(1, detail.getTenantAdmins().size());
+    assertEquals(remainingUser.getId(), detail.getTenantAdmins().get(0).getUserId());
+  }
+
+  @Test
+  void should_flush_deletion_before_reading_admin_list_for_response() {
+    Role adminRole = buildAdminRole();
+    UserTenant leavingAdmin = buildMembership(buildUser(true, false), adminRole);
+    UserTenant remainingAdmin = buildMembership(buildUser(true, false), adminRole);
+    stubRemoveAdminLookups(buildExistingTenant(true), adminRole,
+        List.of(leavingAdmin, remainingAdmin), List.of(remainingAdmin));
+
+    tenantService.removeTenantAdmin(EXISTING_TENANT_ID, leavingAdmin.getUserId());
+
+    InOrder deleteThenRead = inOrder(userTenantRepository, tenantRepository);
+    deleteThenRead.verify(userTenantRepository).delete(leavingAdmin);
+    deleteThenRead.verify(tenantRepository).flush();
+    deleteThenRead.verify(userTenantRepository).findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId());
+  }
+
+  @Test
+  void should_allow_removing_admin_from_locked_tenant() {
+    Role adminRole = buildAdminRole();
+    UserTenant leavingAdmin = buildMembership(buildUser(true, false), adminRole);
+    UserTenant remainingAdmin = buildMembership(buildUser(true, false), adminRole);
+    stubRemoveAdminLookups(buildExistingTenant(false), adminRole,
+        List.of(leavingAdmin, remainingAdmin), List.of(remainingAdmin));
+
+    TenantDetailResponseDTO detail = tenantService.removeTenantAdmin(
+        EXISTING_TENANT_ID, leavingAdmin.getUserId());
+
+    assertFalse(detail.getTenant().getIsActive());
+    verify(userTenantRepository).delete(leavingAdmin);
+  }
+
+  @Test
+  void should_reject_removing_the_last_admin_of_tenant() {
+    Role adminRole = buildAdminRole();
+    UserTenant onlyAdmin = buildMembership(buildUser(true, false), adminRole);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(onlyAdmin));
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.removeTenantAdmin(EXISTING_TENANT_ID, onlyAdmin.getUserId()));
+
+    assertEquals(ErrorCode.TENANT_LAST_ADMIN_CANNOT_BE_REMOVED, exception.getErrorCode());
+    verify(userTenantRepository, never()).delete(any(UserTenant.class));
+    verify(tenantRepository, never()).flush();
+  }
+
+  @Test
+  void should_reject_removing_user_who_is_not_admin_of_tenant() {
+    Role adminRole = buildAdminRole();
+    UserTenant firstAdmin = buildMembership(buildUser(true, false), adminRole);
+    UserTenant secondAdmin = buildMembership(buildUser(true, false), adminRole);
+    UUID staffUserId = UUID.randomUUID();
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(firstAdmin, secondAdmin));
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.removeTenantAdmin(EXISTING_TENANT_ID, staffUserId));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_NOT_ASSIGNED, exception.getErrorCode());
+    verify(userTenantRepository, never()).delete(any(UserTenant.class));
+  }
+
+  @Test
+  void should_report_not_assigned_rather_than_last_admin_when_user_is_not_admin() {
+    Role adminRole = buildAdminRole();
+    UserTenant onlyAdmin = buildMembership(buildUser(true, false), adminRole);
+    UUID outsiderUserId = UUID.randomUUID();
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(onlyAdmin));
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.removeTenantAdmin(EXISTING_TENANT_ID, outsiderUserId));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_NOT_ASSIGNED, exception.getErrorCode());
+  }
+
+  @Test
+  void should_reject_removing_admin_when_tenant_does_not_exist() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.empty());
+    UUID anyUserId = UUID.randomUUID();
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.removeTenantAdmin(EXISTING_TENANT_ID, anyUserId));
+
+    assertEquals(ErrorCode.TENANT_NOT_FOUND, exception.getErrorCode());
+    verifyNoInteractions(roleRepository, userTenantRepository);
+  }
+
+  @Test
+  void should_fail_with_server_error_when_removing_from_tenant_without_admin_role() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.empty());
+    UUID anyUserId = UUID.randomUUID();
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.removeTenantAdmin(EXISTING_TENANT_ID, anyUserId));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_ROLE_MISSING, exception.getErrorCode());
+    verifyNoInteractions(userTenantRepository);
+  }
+
+  // ---------------------------------------------------------------------------
   // Helper dựng dữ liệu
   // ---------------------------------------------------------------------------
+
+  /**
+   * Stub cho ca gỡ thành công: lần đọc danh sách admin đầu tiên (trước khi xóa)
+   * trả adminsBefore, lần thứ hai (getTenantDetail sau khi xóa) trả adminsAfter.
+   */
+  private void stubRemoveAdminLookups(Tenant tenant, Role adminRole,
+      List<UserTenant> adminsBefore, List<UserTenant> adminsAfter) {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(adminsBefore, adminsAfter);
+  }
 
   private static Role buildAdminRole() {
     return Role.builder()

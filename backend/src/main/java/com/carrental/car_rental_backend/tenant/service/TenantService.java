@@ -17,4 +17,5 @@ public interface TenantService {
   public TenantResponseDTO updateTenantStatus(UUID id, boolean isActive);
   public TenantResponseDTO updateTenant(UUID id, UpdateTenantRequestDTO request);
   public TenantDetailResponseDTO addTenantAdmin(UUID id, AddTenantAdminRequestDTO request);
+  public TenantDetailResponseDTO removeTenantAdmin(UUID id, UUID userId);
 }

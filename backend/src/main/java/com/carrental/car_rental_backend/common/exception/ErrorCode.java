@@ -34,6 +34,10 @@ public enum ErrorCode {
       HttpStatus.CONFLICT),
   TENANT_ADMIN_ROLE_MISSING("TENANT_ADMIN_ROLE_MISSING", "Nhà xe chưa có vai trò chủ nhà xe",
       HttpStatus.INTERNAL_SERVER_ERROR),
+  TENANT_ADMIN_NOT_ASSIGNED("TENANT_ADMIN_NOT_ASSIGNED", "Tài khoản này không phải chủ của nhà xe",
+      HttpStatus.NOT_FOUND),
+  TENANT_LAST_ADMIN_CANNOT_BE_REMOVED("TENANT_LAST_ADMIN_CANNOT_BE_REMOVED",
+      "Không thể gỡ chủ cuối cùng của nhà xe", HttpStatus.CONFLICT),
   TENANT_NOT_FOUND("TENANT_NOT_FOUND", "Không tìm thấy nhà xe", HttpStatus.NOT_FOUND);
 
   private final String code;
