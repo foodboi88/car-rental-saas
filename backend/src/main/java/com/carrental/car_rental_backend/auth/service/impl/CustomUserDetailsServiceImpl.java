@@ -21,7 +21,7 @@ import com.carrental.car_rental_backend.security.principal.UserPrincipal;
 import com.carrental.car_rental_backend.tenant.entity.Tenant;
 import com.carrental.car_rental_backend.tenant.repository.TenantRepository;
 
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -36,6 +36,7 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   private final TenantRepository tenantRepository;
 
   @Override
+  @Transactional(readOnly = true)
   public UserPrincipal loadUserByIdAndTenantId(UUID userId, UUID tenantId) {
 
     Optional<User> user = this.userRepository.findById(userId);
@@ -60,6 +61,7 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public UserPrincipal loadSuperAdminById(UUID userId) {
     Optional<User> user = this.userRepository.findById(userId);
     if(user.isEmpty() || !Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa!");
@@ -70,11 +72,10 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public UserPrincipal loadUserById(UUID userId) {
     Optional<User> user = this.userRepository.findById(userId);
     if(user.isEmpty() || !Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa!");    
     return UserPrincipal.create(user.get(), null, null, null);
   }
-
-  
 }
