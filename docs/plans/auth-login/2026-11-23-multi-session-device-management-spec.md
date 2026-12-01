@@ -326,6 +326,12 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_cleanup
   4. Dọn sạch `TenantContext.clear()` và `SecurityContextHolder.clearContext()`.
 - Controller **LUÔN** trả `200 OK` kèm `Set-Cookie: refreshToken=; Max-Age=0` để đảm bảo trình duyệt chắc chắn xóa sạch HttpOnly Cookie.
 
+> **🔐 Quy chuẩn Phân quyền & Chống IDOR cho nhóm API `/api/v1/auth/sessions/**` (API 2, 3, 4):**
+> - **Mức truy cập:** **KHÔNG** yêu cầu Role hay Permission nào của Tenant — **MỌI tài khoản đã đăng nhập hợp lệ (`.authenticated()`)** đều được gọi (`SUPER_ADMIN`, `TENANT_ADMIN`, `STAFF`, `SALE`, user chưa chọn Tenant và user có Tenant cũ bị khóa). Điều kiện duy nhất: vượt qua `JwtAuthenticationFilter` (JWT thật + phiên còn sống + `users.is_active == true`).
+> - **CẤM gắn `@PreAuthorize("hasAuthority(...)")` lên `SessionController`:** Nhóm API này thuộc `USER_LEVEL_ENDPOINTS` đi qua nhánh `loadUserById(userUUID)` nên `authorities` cố tình rỗng (để không bị kẹt `403` khi Tenant bị khóa và tiết kiệm 4 câu SQL). Về nghiệp vụ, đây là quyền tự bảo vệ tài khoản cá nhân của chính người dùng.
+> - **Chống IDOR bằng Resource Ownership:** Cả 3 API đều lấy `userId` từ `TenantContext.getUserId()` (bóc từ chữ ký JWT) và mọi câu SQL trong `UserSessionRepository` đều ép `WHERE ... AND us.user_id = :userId` → cố thao tác `sessionId` của người khác luôn trả `404 RESOURCE_NOT_FOUND`.
+> - **Phạm vi mở rộng tương lai:** Tính năng *Admin cưỡng chế đá thiết bị của nhân viên khác* (nếu bổ sung sau) phải tách endpoint riêng (VD: `/api/v1/admin/users/{userId}/sessions`) và lúc đó mới gắn `@PreAuthorize` kiểm tra Role + kiểm tra nhân viên thuộc cùng Tenant.
+
 #### API 2: Lấy danh sách thiết bị đang hoạt động (`GET /api/v1/auth/sessions`)
 - Lấy `userId = TenantContext.getUserId()` và `currentSessionId = TenantContext.getCurrentSessionId()`.
 - Truy vấn toàn bộ phiên của user thỏa `user_id = :userId AND is_revoked = false AND expires_at > NOW()`, sắp xếp `last_active_at DESC`.
@@ -366,7 +372,7 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_cleanup
 | `/api/v1/auth/refresh-token` | `POST` | Public (Cookie `refreshToken`) | `200 OK` | `AuthResponseDTO` + `Set-Cookie: refreshToken` | `401 UNAUTHORIZED`, `403 FORBIDDEN` |
 | `/api/v1/auth/logout` | `POST` | Public — Idempotent *(Bearer hoặc Cookie `refreshToken`)* | `200 OK` | `String` + Luôn Clear Cookie (`Max-Age=0`) | *(Luôn 200 OK — Idempotent)* |
 | `/api/v1/auth/sessions` | `GET` | Authenticated *(bypass tenant lock)* | `200 OK` | `List<UserSessionResponseDTO>` | `401 UNAUTHORIZED` |
-| `/api/v1/auth/sessions/{sessionId}` | `DELETE` | Authenticated *(bypass tenant lock)* | `200 OK` | `String` (Thông báo thu hồi thành công) | `400 BAD_REQUEST` (self-revoke), `404 RESOURCE_NOT_FOUND` (không tồn tại / IDOR) |
+| `/api/v1/auth/sessions/{sessionId}` | `DELETE` | Authenticated *(mọi Role, không cần Permission Tenant, bypass tenant lock)* | `200 OK` | `UUID` (`sessionId` đã thu hồi) + `message` | `400 BAD_REQUEST` (self-revoke), `404 RESOURCE_NOT_FOUND` (không tồn tại / IDOR) |
 | `/api/v1/auth/sessions/revoke-others` | `POST` | Authenticated *(bypass tenant lock)* | `200 OK` | `Map` / `RevokeSessionsResponseDTO` (`revokedCount`) | `401 UNAUTHORIZED` |
 
 ### 7.2 `UserSessionResponseDTO.java`

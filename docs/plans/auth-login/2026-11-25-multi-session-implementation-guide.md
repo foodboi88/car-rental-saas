@@ -339,6 +339,7 @@ Chặng 7: Tự viết 7 Unit Tests (JUnit 5 + Mockito AAA) & Chạy 7 Kịch b�
 - **Tạo mới `SessionController.java`:**
   - **Đường dẫn:** `backend/src/main/java/com/carrental/car_rental_backend/auth/controller/SessionController.java`
   - **Annotations:** `@RestController`, `@RequestMapping("/api/v1/auth/sessions")`, `@RequiredArgsConstructor`
+  - **Phân quyền (Quan trọng):** **KHÔNG gắn `@PreAuthorize("hasAuthority(...)")`** — mọi tài khoản đã đăng nhập hợp lệ (`.authenticated()`, bất kể Role hay trạng thái Tenant) đều được tự quản lý phiên của chính mình; bảo vệ chống IDOR thực hiện qua `TenantContext.getUserId()` + `WHERE user_id = :userId`.
   - **Dependency:** `private final SessionManager sessionManager;`
   - **3 Endpoints (mỏng nhẹ — chỉ gọi Service và bọc `ApiResponse.success(...)`):**
     1. `@GetMapping` (`GET /api/v1/auth/sessions`): Lấy `userId = TenantContext.getUserId()`, `currentSessionId = TenantContext.getCurrentSessionId()` $\rightarrow$ gọi `sessionManager.getActiveSessions(userId, currentSessionId)`.
