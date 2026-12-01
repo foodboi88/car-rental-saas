@@ -2,6 +2,7 @@ package com.carrental.car_rental_backend.tenant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,12 +10,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -50,6 +54,7 @@ import com.carrental.car_rental_backend.common.enums.plan_tier.PlanTierTenant;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
+import com.carrental.car_rental_backend.tenant.dto.request.AddTenantAdminRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantAdminSummaryDTO;
@@ -101,6 +106,8 @@ class TenantServiceImplTest {
   private ArgumentCaptor<List<UserTenant>> membershipsCaptor;
   @Captor
   private ArgumentCaptor<Pageable> pageableCaptor;
+  @Captor
+  private ArgumentCaptor<UserTenant> userTenantCaptor;
 
   // ---------------------------------------------------------------------------
   // Các ca bị từ chối: phải ném đúng mã lỗi và KHÔNG có lần ghi nào
@@ -561,8 +568,221 @@ class TenantServiceImplTest {
   }
 
   // ---------------------------------------------------------------------------
+  // addTenantAdmin: Super Admin thêm chủ cho nhà xe đã có
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void should_create_tenant_admin_membership_when_user_is_not_in_tenant() {
+    User newAdmin = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    stubAddAdminLookups(buildExistingTenant(true), newAdmin, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(newAdmin.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.empty());
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(buildMembership(newAdmin, adminRole)));
+
+    tenantService.addTenantAdmin(EXISTING_TENANT_ID, buildAddAdminRequest(newAdmin.getId()));
+
+    verify(userTenantRepository).save(userTenantCaptor.capture());
+    UserTenant savedMembership = userTenantCaptor.getValue();
+    assertEquals(EXISTING_TENANT_ID, savedMembership.getTenantId());
+    assertEquals(newAdmin.getId(), savedMembership.getUserId());
+    assertEquals(adminRole.getId(), savedMembership.getRoleId());
+    assertNotNull(savedMembership.getJoinedAt());
+  }
+
+  @Test
+  void should_return_tenant_detail_that_lists_the_new_admin() {
+    User newAdmin = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    stubAddAdminLookups(buildExistingTenant(true), newAdmin, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(newAdmin.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.empty());
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(buildMembership(newAdmin, adminRole)));
+
+    TenantDetailResponseDTO detail = tenantService.addTenantAdmin(
+        EXISTING_TENANT_ID, buildAddAdminRequest(newAdmin.getId()));
+
+    assertEquals(EXISTING_TENANT_ID, detail.getTenant().getId());
+    assertEquals(1, detail.getTenantAdmins().size());
+    assertEquals(newAdmin.getId(), detail.getTenantAdmins().get(0).getUserId());
+  }
+
+  @Test
+  void should_flush_new_membership_before_reading_admin_list_for_response() {
+    User newAdmin = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    stubAddAdminLookups(buildExistingTenant(true), newAdmin, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(newAdmin.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.empty());
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(buildMembership(newAdmin, adminRole)));
+
+    tenantService.addTenantAdmin(EXISTING_TENANT_ID, buildAddAdminRequest(newAdmin.getId()));
+
+    InOrder writeThenRead = inOrder(userTenantRepository, tenantRepository);
+    writeThenRead.verify(userTenantRepository).save(any(UserTenant.class));
+    writeThenRead.verify(tenantRepository).flush();
+    writeThenRead.verify(userTenantRepository).findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId());
+  }
+
+  @Test
+  void should_promote_existing_staff_to_tenant_admin_without_new_row_and_keep_joined_at() {
+    User staff = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    UUID staffRoleId = UUID.randomUUID();
+    Instant originalJoinedAt = Instant.parse("2026-01-15T08:00:00Z");
+    UserTenant staffMembership = UserTenant.builder()
+        .tenantId(EXISTING_TENANT_ID)
+        .userId(staff.getId())
+        .roleId(staffRoleId)
+        .joinedAt(originalJoinedAt)
+        .build();
+    stubAddAdminLookups(buildExistingTenant(true), staff, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(staff.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.of(staffMembership));
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(staffMembership));
+
+    tenantService.addTenantAdmin(EXISTING_TENANT_ID, buildAddAdminRequest(staff.getId()));
+
+    assertEquals(adminRole.getId(), staffMembership.getRoleId());
+    assertEquals(originalJoinedAt, staffMembership.getJoinedAt());
+    verify(userTenantRepository, never()).save(any(UserTenant.class));
+    verify(tenantRepository).flush();
+  }
+
+  @Test
+  void should_allow_adding_admin_to_locked_tenant() {
+    User newAdmin = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    stubAddAdminLookups(buildExistingTenant(false), newAdmin, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(newAdmin.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.empty());
+    when(userTenantRepository.findAllByTenantIdAndRoleId(EXISTING_TENANT_ID, adminRole.getId()))
+        .thenReturn(List.of(buildMembership(newAdmin, adminRole)));
+
+    TenantDetailResponseDTO detail = tenantService.addTenantAdmin(
+        EXISTING_TENANT_ID, buildAddAdminRequest(newAdmin.getId()));
+
+    assertFalse(detail.getTenant().getIsActive());
+    verify(userTenantRepository).save(any(UserTenant.class));
+  }
+
+  @Test
+  void should_reject_when_user_is_already_tenant_admin_of_this_tenant() {
+    User existingAdmin = buildUser(true, false);
+    Role adminRole = buildAdminRole();
+    stubAddAdminLookups(buildExistingTenant(true), existingAdmin, adminRole);
+    when(userTenantRepository.findByUserIdAndTenantId(existingAdmin.getId(), EXISTING_TENANT_ID))
+        .thenReturn(Optional.of(buildMembership(existingAdmin, adminRole)));
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(existingAdmin.getId());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_ALREADY_ASSIGNED, exception.getErrorCode());
+    verify(userTenantRepository, never()).save(any(UserTenant.class));
+    verify(tenantRepository, never()).flush();
+  }
+
+  @Test
+  void should_reject_adding_admin_when_tenant_does_not_exist() {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.empty());
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(UUID.randomUUID());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_NOT_FOUND, exception.getErrorCode());
+    verifyNoInteractions(userRepository, roleRepository, userTenantRepository);
+  }
+
+  @Test
+  void should_reject_adding_admin_when_user_does_not_exist() {
+    UUID missingUserId = UUID.randomUUID();
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(userRepository.findAllById(List.of(missingUserId))).thenReturn(List.of());
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(missingUserId);
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_NOT_FOUND, exception.getErrorCode());
+    verifyNoInteractions(userTenantRepository);
+  }
+
+  @Test
+  void should_reject_adding_locked_account_as_admin() {
+    User lockedUser = buildUser(false, false);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(userRepository.findAllById(List.of(lockedUser.getId()))).thenReturn(List.of(lockedUser));
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(lockedUser.getId());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_INACTIVE, exception.getErrorCode());
+    verifyNoInteractions(userTenantRepository);
+  }
+
+  @Test
+  void should_reject_adding_super_admin_account_as_admin() {
+    User superAdmin = buildUser(true, true);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(userRepository.findAllById(List.of(superAdmin.getId()))).thenReturn(List.of(superAdmin));
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(superAdmin.getId());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_IS_SUPER_ADMIN, exception.getErrorCode());
+    verifyNoInteractions(userTenantRepository);
+  }
+
+  @Test
+  void should_fail_with_server_error_when_tenant_has_no_admin_role() {
+    User newAdmin = buildUser(true, false);
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(buildExistingTenant(true)));
+    when(userRepository.findAllById(List.of(newAdmin.getId()))).thenReturn(List.of(newAdmin));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.empty());
+    AddTenantAdminRequestDTO request = buildAddAdminRequest(newAdmin.getId());
+
+    AppException exception = assertThrows(AppException.class,
+        () -> tenantService.addTenantAdmin(EXISTING_TENANT_ID, request));
+
+    assertEquals(ErrorCode.TENANT_ADMIN_ROLE_MISSING, exception.getErrorCode());
+    verifyNoInteractions(userTenantRepository);
+  }
+
+  // ---------------------------------------------------------------------------
   // Helper dựng dữ liệu
   // ---------------------------------------------------------------------------
+
+  private static Role buildAdminRole() {
+    return Role.builder()
+        .id(UUID.randomUUID())
+        .tenantId(EXISTING_TENANT_ID)
+        .code(RoleConstant.TENANT_ADMIN)
+        .build();
+  }
+
+  private static AddTenantAdminRequestDTO buildAddAdminRequest(UUID userId) {
+    return AddTenantAdminRequestDTO.builder().userId(userId).build();
+  }
+
+  /**
+   * Stub 3 lần đọc dùng chung của addTenantAdmin: nhà xe, tài khoản (qua
+   * validateAdminUsers, cũng là lần đọc user của getTenantDetail) và role chủ.
+   */
+  private void stubAddAdminLookups(Tenant tenant, User user, Role adminRole) {
+    when(tenantRepository.findById(EXISTING_TENANT_ID)).thenReturn(Optional.of(tenant));
+    when(userRepository.findAllById(List.of(user.getId()))).thenReturn(List.of(user));
+    when(roleRepository.findByTenantIdAndCode(EXISTING_TENANT_ID, RoleConstant.TENANT_ADMIN))
+        .thenReturn(Optional.of(adminRole));
+  }
 
   private Tenant buildExistingTenant(boolean isActive) {
     return Tenant.builder()

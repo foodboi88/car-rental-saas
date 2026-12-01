@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Page;
 
+import com.carrental.car_rental_backend.tenant.dto.request.AddTenantAdminRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantDetailResponseDTO;
@@ -15,4 +16,5 @@ public interface TenantService {
   public TenantDetailResponseDTO getTenantDetail(UUID id);
   public TenantResponseDTO updateTenantStatus(UUID id, boolean isActive);
   public TenantResponseDTO updateTenant(UUID id, UpdateTenantRequestDTO request);
+  public TenantDetailResponseDTO addTenantAdmin(UUID id, AddTenantAdminRequestDTO request);
 }

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.carrental.car_rental_backend.common.dto.ApiResponse;
 import com.carrental.car_rental_backend.common.dto.PageResponse;
+import com.carrental.car_rental_backend.tenant.dto.request.AddTenantAdminRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantStatusRequestDTO;
@@ -80,5 +81,13 @@ public class TenantController {
       @PathVariable(name = "id") UUID id, @Valid @RequestBody UpdateTenantRequestDTO request) {
     TenantResponseDTO response = this.tenantService.updateTenant(id, request);
     return ResponseEntity.ok(ApiResponse.success(response, "Cập nhật hồ sơ nhà xe thành công"));
+  }
+
+  @PostMapping("/{id}/admins")
+  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  public ResponseEntity<ApiResponse<TenantDetailResponseDTO>> addTenantAdmin(
+      @PathVariable(name = "id") UUID id, @Valid @RequestBody AddTenantAdminRequestDTO request) {
+    TenantDetailResponseDTO response = this.tenantService.addTenantAdmin(id, request);
+    return ResponseEntity.ok(ApiResponse.success(response, "Thêm chủ nhà xe thành công"));
   }
 }

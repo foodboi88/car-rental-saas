@@ -30,6 +30,10 @@ public enum ErrorCode {
       HttpStatus.BAD_REQUEST),
   TENANT_ADMIN_IS_SUPER_ADMIN("TENANT_ADMIN_IS_SUPER_ADMIN",
       "Tài khoản quản trị hệ thống không thể làm chủ nhà xe", HttpStatus.BAD_REQUEST),
+  TENANT_ADMIN_ALREADY_ASSIGNED("TENANT_ADMIN_ALREADY_ASSIGNED", "Tài khoản này đã là chủ của nhà xe",
+      HttpStatus.CONFLICT),
+  TENANT_ADMIN_ROLE_MISSING("TENANT_ADMIN_ROLE_MISSING", "Nhà xe chưa có vai trò chủ nhà xe",
+      HttpStatus.INTERNAL_SERVER_ERROR),
   TENANT_NOT_FOUND("TENANT_NOT_FOUND", "Không tìm thấy nhà xe", HttpStatus.NOT_FOUND);
 
   private final String code;

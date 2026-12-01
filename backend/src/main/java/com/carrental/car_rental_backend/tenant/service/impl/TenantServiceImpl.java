@@ -34,6 +34,7 @@ import com.carrental.car_rental_backend.common.enums.plan_tier.PlanTierTenant;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
+import com.carrental.car_rental_backend.tenant.dto.request.AddTenantAdminRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.UpdateTenantRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.response.TenantAdminSummaryDTO;
@@ -201,14 +202,38 @@ public class TenantServiceImpl implements TenantService {
   public TenantResponseDTO updateTenant(UUID id, UpdateTenantRequestDTO request) {
     Tenant tenant = findTenantOrThrow(id);
     tenant.updateProfile(
-      request.getName().trim(),
-      blankToNull(request.getLogoUrl()),
-      blankToNull(request.getContactEmail()),
-      blankToNull(request.getContactPhone())
-    );
+        request.getName().trim(),
+        blankToNull(request.getLogoUrl()),
+        blankToNull(request.getContactEmail()),
+        blankToNull(request.getContactPhone()));
 
     this.tenantRepository.flush();
     return toResponse(tenant);
+  }
+
+  @Override
+  @Transactional
+  public TenantDetailResponseDTO addTenantAdmin(UUID id, AddTenantAdminRequestDTO request) {
+    findTenantOrThrow(id);
+    User adminUser = validateAdminUsers(List.of(request.getUserId())).get(0);
+    Role adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN)
+        .orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_ROLE_MISSING));
+    Optional<UserTenant> existingMembership = this.userTenantRepository.findByUserIdAndTenantId(adminUser.getId(), id);
+    if (existingMembership.isPresent() && adminRole.getId().equals(existingMembership.get().getRoleId())) {
+      throw new AppException(ErrorCode.TENANT_ADMIN_ALREADY_ASSIGNED);
+    } else if (existingMembership.isPresent()) {
+      existingMembership.get().setRoleId(adminRole.getId());
+    } else {
+      UserTenant newMembership = UserTenant.builder()
+          .tenantId(id)
+          .userId(adminUser.getId())
+          .roleId(adminRole.getId())
+          .joinedAt(Instant.now())
+          .build();
+      this.userTenantRepository.save(newMembership);
+    }
+    this.tenantRepository.flush();
+    return getTenantDetail(id);
   }
 
   private List<User> validateAdminUsers(List<UUID> adminUserIds) {

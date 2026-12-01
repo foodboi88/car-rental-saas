@@ -11,6 +11,10 @@ Khởi tạo ngày 20/11/2026, cập nhật ngày 29/11/2026. Module Tenant qu�
 | `GET /api/v1/tenants/{id}` | Đã triển khai ở `035d961` (29/11), đã smoke test. Chỉ Super Admin. Trả `tenant` (dùng lại `TenantResponseDTO`) và `tenantAdmins` gồm `userId`, `fullName`, `email`, `isActive`. Xem mục "Chi tiết nhà xe". |
 | `PUT /api/v1/tenants/{id}` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin sửa hồ sơ (`name`, `logoUrl`, `contactEmail`, `contactPhone`), thay toàn bộ; không sửa `domain`. Xem mục "Sửa hồ sơ nhà xe". |
 | `PATCH /api/v1/tenants/{id}/status` | Đã triển khai ngày 30/11/2026, đã smoke test và có unit test. Super Admin khóa hoặc mở khóa bằng body `{ "isActive": ... }`; gửi trạng thái trùng trả `200` mà không ghi DB. Xem mục "Khóa và mở nhà xe". |
+| `POST /api/v1/tenants/{id}/admins` | Đã triển khai ngày 01/12/2026, đã smoke test và có unit test. Super Admin thêm một `TENANT_ADMIN` cho nhà xe đã có; người đang là `STAFF`/`SALE` thì được nâng role. Trưởng nhóm chốt Super Admin phụ trách thêm/bớt `TENANT_ADMIN`; việc đặt ở module Tenant vẫn cần xác nhận. Xem mục "Thêm chủ nhà xe". |
+| `DELETE /api/v1/tenants/{id}/admins/{userId}` | Chưa có hướng dẫn. Đề xuất: xóa membership, chặn gỡ admin cuối cùng. Cùng chờ phân công như API thêm. |
+| Sửa `keyword` chứa `%`/`_` | Có hướng dẫn ngày 01/12/2026, chưa triển khai. Đổi `LIKE` sang `LOCATE`. Xem "Bước 5. Sửa ký tự đại diện trong keyword" của mục "Danh sách nhà xe". |
+| Tìm và tạo tài khoản cho Super Admin | Chưa có API ở module nào. Màn tạo nhà xe cần để lấy `adminUserIds`. Chờ phân công (Q6 trong ghi chú bàn giao). |
 | Gói cước, cấu hình vận hành, role và permission | Cần đặc tả riêng cho từng luồng và quyền gọi. |
 
 Car Rental SaaS là modular monolith cho nhiều nhà xe và chi nhánh. `SUPER_ADMIN` quản trị toàn hệ thống. `TENANT_ADMIN`, `STAFF` và `SALE` có vai trò theo từng nhà xe. Auth phụ trách phiên và Tenant Picker, còn Account phụ trách tài khoản. Luồng Tenant Picker đọc các nhà xe được gán cho người đăng nhập. API danh sách quản trị phục vụ Super Admin trên toàn hệ thống. [Kiến trúc](../../overviews/Architecture-Diagram.md) · [Phân quyền theo tenant và chi nhánh](../../overviews/Multi-Tenant-Multi-Branch.md)
@@ -497,13 +501,38 @@ Kết quả smoke test ngày 29/11 với 4 nhà xe đang hoạt động:
 
 **Giới hạn đã biết, chưa xử lý:**
 - Không bỏ dấu tiếng Việt: `ha noi` không ra "Hà Nội". Hướng xử lý: extension `unaccent` của PostgreSQL.
-- `%` và `_` trong `keyword` là ký tự đại diện của `LIKE`, nên `keyword=%` hoặc `keyword=_` trả mọi nhà xe. Hướng xử lý: escape hai ký tự này trong Service và thêm `ESCAPE` vào query.
+- `%` và `_` trong `keyword` là ký tự đại diện của `LIKE`, nên `keyword=%` hoặc `keyword=_` trả mọi nhà xe. Hướng đã chọn ngày 30/11: đổi sang `LOCATE`, xem Bước 5 bên dưới.
 - `LIKE '%x%'` không dùng được index B-tree. Bảng `tenants` nhỏ nên chấp nhận; bảng lớn cần index `pg_trgm`.
 - Controller đã có bốn `@RequestParam`. Khi thêm bộ lọc tiếp theo như `planTier`, cân nhắc gom vào DTO và nhận bằng `@ModelAttribute`.
 
 **Câu tự kiểm tra:** Nếu bỏ phần `:isActive IS NULL OR` trong query, gọi GET không có `isActive` sẽ trả gì, và vì sao? Nếu Service quên đổi `keyword` rỗng thành `null`, `LIKE '%%'` khớp những dòng nào?
 
 Từ khóa tra cứu gồm `Spring Data JPA @Query JPQL optional parameter IS NULL`, `SQL NULL comparison IS NULL`, `SQL AND OR operator precedence`, `Java String.format percent escape` và `Spring RequestParam required false Boolean`.
+
+### Bước 5. Sửa ký tự đại diện trong keyword
+
+Thêm ngày 01/12/2026, chưa triển khai. `LOCATE(chuỗi_con, chuỗi)` là hàm chuẩn JPQL, trả vị trí xuất hiện (đếm từ 1) hoặc `0` nếu không có. Hàm không có ký tự đại diện nên `%` và `_` chỉ là ký tự thường, không cần escape. Hibernate dịch sang hàm tương đương của PostgreSQL (`position`/`strpos`).
+
+| File | Hiện tại | Đổi thành |
+|---|---|---|
+| `TenantRepository.searchTenants`, điều kiện null | `:keywordPattern IS NULL` | `:keyword IS NULL` |
+| `TenantRepository.searchTenants`, khớp `name` | `LOWER(t.name) LIKE :keywordPattern` | `LOCATE(:keyword, LOWER(t.name)) > 0` |
+| `TenantRepository.searchTenants`, khớp `domain` | `LOWER(t.domain) LIKE :keywordPattern` | `LOCATE(:keyword, LOWER(t.domain)) > 0` |
+| `TenantRepository.searchTenants`, tham số | `@Param("keywordPattern") String keywordPattern` | `@Param("keyword") String keyword` |
+| `TenantServiceImpl.listTenants`, khai báo | `String keywordPattern = null;` | `String normalizedKeyword = null;` |
+| `TenantServiceImpl.listTenants`, gán | `String.format("%%%s%%", keyword.trim().toLowerCase(Locale.ROOT))` | `keyword.trim().toLowerCase(Locale.ROOT)` |
+| `TenantServiceImpl.listTenants`, gọi | `searchTenants(keywordPattern, ...)` | `searchTenants(normalizedKeyword, ...)` |
+
+Giữ nguyên cặp ngoặc bao cụm keyword và cụm `isActive`. Thứ tự tham số là `LOCATE(cái cần tìm, chỗ để tìm)`. Keyword vẫn phải đổi sang chữ thường ở Java vì `LOCATE` phân biệt hoa thường. Unit test `should_search_with_trimmed_lowercase_contains_pattern` sẽ đỏ vì còn chờ `"%rentcar hn%"`; đó là dấu hiệu code đã đổi, test sửa theo sau.
+
+| Smoke test | Mong đợi |
+|---|---|
+| `keyword=%` / `keyword=_` | `items: []` |
+| `keyword=rentcar` / `keyword=EXAMPLE.COM` | Khớp theo `name` / theo `domain` như trước |
+| `keyword` toàn khoảng trắng | Không lọc |
+| `keyword=rentcar&isActive=false` | `items: []` |
+
+**Câu tự kiểm tra:** Đổi `> 0` thành `>= 0` thì `keyword=abcxyz` trả gì, vì sao?
 
 ## Chi tiết nhà xe
 
@@ -683,6 +712,79 @@ Unit test trong `TenantServiceImplTest` (5 ca): sửa và trim tên kèm `flush`
 **Câu tự kiểm tra:** Nếu bỏ `flush()`, response sai ở trường nào? Vì sao `name` dùng `trim()` trực tiếp còn 3 trường kia qua `blankToNull`?
 
 Từ khóa tra cứu gồm `HTTP PUT vs PATCH semantics`, `Hibernate dirty checking no-op update`, `Jakarta Bean Validation Email empty string` và `Maven incremental compilation stale`.
+
+## Thêm chủ nhà xe
+
+Thêm và triển khai ngày 01/12/2026. Trưởng nhóm chốt việc thêm/bớt `TENANT_ADMIN` do Super Admin phụ trách; việc đặt API trong module Tenant vẫn cần trưởng nhóm xác nhận. Hiện chủ chỉ được gán một lần lúc tạo nhà xe; API này cho Super Admin thêm chủ cho nhà xe đã có.
+
+### Quyết định áp dụng
+
+| Nội dung | Quy tắc |
+|---|---|
+| Quyền | Chỉ `SUPER_ADMIN` |
+| Đường dẫn | `POST /api/v1/tenants/{id}/admins`, body `{ "userId": "..." }`, mỗi lần một người |
+| Kiểm tra user | Dùng lại `validateAdminUsers`: không tồn tại `404 TENANT_ADMIN_NOT_FOUND`, bị khóa `400 TENANT_ADMIN_INACTIVE`, là Super Admin `400 TENANT_ADMIN_IS_SUPER_ADMIN` |
+| Đã là `TENANT_ADMIN` của nhà xe | `409 TENANT_ADMIN_ALREADY_ASSIGNED` |
+| Đang là `STAFF`/`SALE` của nhà xe | Nâng role lên `TENANT_ADMIN`. Không thêm dòng mới được vì khóa chính `user_tenants (user_id, tenant_id)` |
+| Chưa thuộc nhà xe | Thêm một dòng `user_tenants` |
+| Nhà xe không có role `TENANT_ADMIN` | `500 TENANT_ADMIN_ROLE_MISSING`: dữ liệu hỏng, không phải lỗi người gọi |
+| Nhà xe đang khóa | Vẫn thêm được |
+| Thành công | `200`, `ApiResponse<TenantDetailResponseDTO>`: chi tiết nhà xe kèm danh sách admin mới, để màn chi tiết vẽ lại ngay. Không trả `201` vì response không phải tài nguyên vừa tạo và ca nâng role không tạo gì mới |
+
+### Cấu trúc file
+
+| File | Nội dung |
+|---|---|
+| `tenant/dto/request/AddTenantAdminRequestDTO.java` (mới) | `@Data`, `@NoArgsConstructor`, `@AllArgsConstructor`, `@Builder`; `@NotNull(message = "Vui lòng chọn tài khoản làm chủ nhà xe") private UUID userId;` |
+| `ErrorCode` | Thêm trước `TENANT_NOT_FOUND`: `TENANT_ADMIN_ALREADY_ASSIGNED("TENANT_ADMIN_ALREADY_ASSIGNED", "Tài khoản này đã là chủ của nhà xe", HttpStatus.CONFLICT)` và `TENANT_ADMIN_ROLE_MISSING("TENANT_ADMIN_ROLE_MISSING", "Nhà xe chưa có vai trò chủ nhà xe", HttpStatus.INTERNAL_SERVER_ERROR)` |
+| `TenantService` / `Impl` | `TenantDetailResponseDTO addTenantAdmin(UUID id, AddTenantAdminRequestDTO request)`, `@Override` và `@Transactional` (không `readOnly`) |
+| `TenantController` | `@PostMapping("/{id}/admins")`, `@PreAuthorize("hasRole('SUPER_ADMIN')")`, `@PathVariable(name = "id") UUID id, @Valid @RequestBody AddTenantAdminRequestDTO request`, trả `ResponseEntity.ok(ApiResponse.success(response, "Thêm chủ nhà xe thành công"))` |
+
+### Thuật toán Service
+
+| # | Việc | Tên biến, method, mã lỗi |
+|---|---|---|
+| 1 | Lấy nhà xe | `findTenantOrThrow(id)` |
+| 2 | Kiểm tra user bằng hàm có sẵn | `User adminUser = validateAdminUsers(List.of(request.getUserId())).get(0);` |
+| 3 | Lấy role chủ của nhà xe | `Role adminRole = this.roleRepository.findByTenantIdAndCode(id, RoleConstant.TENANT_ADMIN).orElseThrow(() -> new AppException(ErrorCode.TENANT_ADMIN_ROLE_MISSING));` |
+| 4 | Tìm membership hiện tại | `Optional<UserTenant> existingMembership = this.userTenantRepository.findByUserIdAndTenantId(adminUser.getId(), id);` |
+| 5a | Có membership và `adminRole.getId().equals(existingMembership.get().getRoleId())` | `throw new AppException(ErrorCode.TENANT_ADMIN_ALREADY_ASSIGNED);` |
+| 5b | `else if (existingMembership.isPresent())` | `existingMembership.get().setRoleId(adminRole.getId());`, không gọi `save`: entity đang managed, dirty checking sinh `UPDATE` |
+| 5c | `else` | `UserTenant newMembership = UserTenant.builder().tenantId(id).userId(adminUser.getId()).roleId(adminRole.getId()).joinedAt(Instant.now()).build();` rồi `this.userTenantRepository.save(newMembership);` |
+| 6 | Đẩy SQL trong transaction | `this.tenantRepository.flush();` |
+| 7 | Trả chi tiết mới | `return getTenantDetail(id);` |
+
+Ghi chú:
+- `List.of(...)` rồi `.get(0)` để dùng lại cả 3 kiểm tra của `validateAdminUsers`. Dự án dùng Java 17 nên không có `getFirst()`.
+- So `UUID` bằng `equals`, không dùng `==`.
+- Gọi `getTenantDetail` qua `this` không đi qua proxy, nên `readOnly = true` của nó bị bỏ qua và method chạy trong transaction ghi hiện tại. Nhờ `flush()` ở bước 6, query đọc danh sách admin thấy người mới.
+- Giới hạn đã biết: nâng `STAFF` lên admin thì các dòng `user_branches` cũ vẫn còn. Không gây lỗi vì `TENANT_ADMIN` được vào mọi chi nhánh, nhưng là dữ liệu thừa.
+
+### Tự kiểm chứng
+
+| Ca thử | Mong đợi |
+|---|---|
+| Thêm user hoạt động, chưa thuộc nhà xe | `200`, có trong `tenantAdmins` |
+| Gọi lại y hệt | `409 TENANT_ADMIN_ALREADY_ASSIGNED` |
+| Thêm `staff@rentcarhanoi.vn` vào RentCar Hà Nội | `200`, người này nằm trong `tenantAdmins` |
+| `userId` không tồn tại / của Super Admin | `404 TENANT_ADMIN_NOT_FOUND` / `400 TENANT_ADMIN_IS_SUPER_ADMIN` |
+| Body `{}` | `400`, message "Vui lòng chọn tài khoản làm chủ nhà xe" |
+| `{id}` không tồn tại | `404 TENANT_NOT_FOUND` |
+| Nhà xe đang khóa | `200` |
+| Token `TENANT_ADMIN` / không token | `403` / `401` |
+
+Kết quả smoke test ngày 01/12 trên các nhà xe thử: cả 12 ca trên đúng như mong đợi. Ca nâng role: chèn `sale@` làm `STAFF` với `joined_at` 2026-01-15, gọi API, DB đổi role sang `TENANT_ADMIN` và `joined_at` vẫn là 2026-01-15. Ca tài khoản khóa dùng `staff@` tạm khóa rồi mở lại; dữ liệu thử đã dọn.
+
+Unit test trong `TenantServiceImplTest` (11 ca, tổng 44): tạo membership đúng `tenantId`/`userId`/`roleId`/`joinedAt`; response liệt kê admin mới; thứ tự `save` → `flush` → đọc danh sách admin; nâng `STAFF` không gọi `save` và giữ `joinedAt`; nhà xe khóa vẫn thêm được; từ chối đã là admin, nhà xe không tồn tại, user không tồn tại/bị khóa/là Super Admin, nhà xe thiếu role. Kiểm 5 đột biến (bỏ nhánh nâng role, bỏ `flush`, bỏ `joinedAt`, bỏ kiểm tra đã là admin, bỏ `tenantId`), lần nào cũng có test đỏ.
+
+**Lỗi đã gặp khi tự viết:**
+- Controller thiếu `return` trước `ResponseEntity.ok(...)`.
+- Thiếu nhánh nâng role: chỉ có "đã là admin thì lỗi, còn lại tạo mới". Ca nâng `STAFF` vẫn chạy được một cách tình cờ, vì `save()` trên entity có ID tự gán đi đường `merge` và chép đè dòng cũ đang được theo dõi, nhưng `joined_at` bị đặt lại thành thời điểm hiện tại. Phải tách nhánh `else if` chỉ gọi `setRoleId`.
+- Khi viết lại nhánh `else`: gọi `save()` không truyền đối số (lỗi compile), mất `.tenantId(id)` trong builder (nửa khóa chính thành `null`), đặt tên số nhiều `newMemberships` cho một object.
+
+**Câu tự kiểm tra:** Ca nâng `staff@` lên admin không gọi `save()`. Câu `UPDATE` được sinh ra ở dòng nào?
+
+Từ khóa tra cứu gồm `Hibernate dirty checking managed entity`, `Spring Transactional self-invocation proxy` và `JPA composite primary key IdClass`.
 
 ## Review chéo với Claude Code
 
