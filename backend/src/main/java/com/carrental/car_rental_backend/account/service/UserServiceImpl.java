@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-
+  
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -16,8 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.RoleSummaryDTO;
+import com.carrental.car_rental_backend.account.dto.SuperAdminUserLookupResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UserDetailResponseDTO;
+import com.carrental.car_rental_backend.account.dto.UserOptionResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UserSummaryResponseDTO;
 import com.carrental.car_rental_backend.account.entity.Role;
 import com.carrental.car_rental_backend.account.entity.User;
@@ -57,8 +59,8 @@ public class UserServiceImpl implements UserService  {
         if(tenantId == null){
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
-
-        Page<User> usersPage = this.userRepository.getUserWithFilters(tenantId, keyword, roleId, isActive, pageable);
+        this.normalizeKeyword(keyword);
+        Page<UserSummaryResponseDTO> usersPage = this.userRepository.getUserWithFilters(tenantId, keyword, roleId, isActive, pageable);
         return usersPage.map(user -> {
             var roleOpt = this.roleRepository.findRoleByUserIdAndTenantId(user.getId(), tenantId);
 
@@ -83,12 +85,51 @@ public class UserServiceImpl implements UserService  {
         });
     }
 
+    @Override 
+    public List<UserOptionResponseDTO> getTenantUserOptions(String keyword, UUID branchId) {
+         UUID tenantId = TenantContext.getTenantId();
+
+        if(tenantId == null){
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        this.normalizeKeyword(keyword);
+        String normalizedKeyword = this.normalizeKeyword(keyword);
+        List<UserOptionResponseDTO> userOptionResDTO = this.userRepository.searchTenantUserOptions(tenantId, normalizedKeyword, branchId).
+            stream().map(userOption -> 
+                UserOptionResponseDTO.builder().
+                id(userOption.getId()).
+                fullname(userOption.getFullname()).
+                email(userOption.getEmail()).
+                phone(userOption.getPhone()). 
+                avatarUrl(userOption.getAvatarUrl()). 
+                roleCode(userOption.getRoleCode()).build()
+            ).toList();
+
+        return userOptionResDTO;
+    }
+
+    @Override 
+    public Page<SuperAdminUserLookupResponseDTO> searchUsersForSuperAdmin(String keyword, Pageable pageable){
+        this.normalizeKeyword(keyword);
+        String normalizedKeyword = this.normalizeKeyword(keyword);
+        Page<SuperAdminUserLookupResponseDTO> superAdminLookup = userRepository.searchGlobalUsersForAdmin(normalizedKeyword, pageable).
+        map(user -> SuperAdminUserLookupResponseDTO.builder().
+            id(user.getId()). 
+            email(user.getEmail()). 
+            fullname(user.getFullname()). 
+            phone(user.getPhone()). 
+            avatarUrl(user.getAvatarUrl()). 
+            createdAt(user.getCreatedAt()).build()
+        );
+        return superAdminLookup;
+    }
+
     @Transactional (readOnly = true)
     @Override
     public UserDetailResponseDTO getUserById(UUID userId) {
         UUID tenantId = TenantContext.getTenantId();
         if(tenantId == null){
-            throw new AppException(ErrorCode.BAD_REQUEST);
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         }
 
         UserTenant userTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
@@ -384,5 +425,11 @@ public class UserServiceImpl implements UserService  {
         user.setCurrentSessionId(null);
         this.userRepository.save(user);
 
+    }
+
+    private String normalizeKeyword(String keyword){
+        if(keyword == null || keyword.isBlank()){
+            return null;
+        } else return keyword.trim();
     }
 }

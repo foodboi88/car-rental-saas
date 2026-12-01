@@ -7,6 +7,7 @@ import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.ResetPasswordRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UserDetailResponseDTO;
+import com.carrental.car_rental_backend.account.dto.UserOptionResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UserSummaryResponseDTO;
 import com.carrental.car_rental_backend.account.service.UserService;
 import com.carrental.car_rental_backend.common.dto.ApiResponse;
@@ -14,8 +15,10 @@ import com.carrental.car_rental_backend.common.dto.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -41,10 +44,21 @@ public class UserController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) UUID roleId,
             @RequestParam(required = false) Boolean isActive,
-            @PageableDefault(size = 10, sort = "createdAt") Pageable pageable) {
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         Page<UserSummaryResponseDTO> listUsers = this.userService.getUsers(keyword, roleId, isActive, pageable);
         return ResponseEntity.ok(ApiResponse.success(listUsers));
     }
+
+    @GetMapping("/api/v1/users/options")
+    public ResponseEntity<ApiResponse<List<UserOptionResponseDTO>>> getTenantUserOptions (
+        @RequestParam(required = false) String keyword,
+        @RequestParam(required = false) UUID branchId
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+            this.userService.getTenantUserOptions(keyword, branchId)
+        ));
+    }
+    
 
     @GetMapping("/api/v1/users/{id}")
     public ResponseEntity<ApiResponse<UserDetailResponseDTO>> getUser(@PathVariable UUID id) {
