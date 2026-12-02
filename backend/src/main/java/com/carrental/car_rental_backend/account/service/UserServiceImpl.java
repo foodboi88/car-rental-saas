@@ -59,30 +59,8 @@ public class UserServiceImpl implements UserService  {
         if(tenantId == null){
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
-        this.normalizeKeyword(keyword);
-        Page<UserSummaryResponseDTO> usersPage = this.userRepository.getUserWithFilters(tenantId, keyword, roleId, isActive, pageable);
-        return usersPage.map(user -> {
-            var roleOpt = this.roleRepository.findRoleByUserIdAndTenantId(user.getId(), tenantId);
-
-            String roleName = roleOpt.map(role -> role.getName()).orElse(null);
-            String roleCode = roleOpt.map(role -> role.getCode()).orElse(null);
-
-            int branchCount = this.userBranchRepository.findAllByTenantIdAndUserId(tenantId, user.getId()).size();
-
-            var joinAt = this.userTenantRepository.findByUserIdAndTenantId(user.getId(), tenantId);
-            Instant joinedAt = joinAt.map(join -> join.getJoinedAt()).orElse(null);
-
-            return UserSummaryResponseDTO.builder().
-                    id(user.getId()).
-                    fullname(user.getFullname()).
-                    phone(user.getPhone()).
-                    isActive(user.getIsActive()).
-                    lastLoginAt(user.getLastLoginAt()).
-                    roleName(roleName).
-                    roleCode(roleCode).
-                    joinedAt(joinedAt)
-                    .assignedBranchCount(branchCount).build();
-        });
+        String normalizedKeyword = this.normalizeKeyword(keyword);
+        return this.userRepository.getUserWithFilters(tenantId, normalizedKeyword, roleId, isActive, pageable);
     }
 
     @Override 
@@ -92,7 +70,6 @@ public class UserServiceImpl implements UserService  {
         if(tenantId == null){
             throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         }
-        this.normalizeKeyword(keyword);
         String normalizedKeyword = this.normalizeKeyword(keyword);
         List<UserOptionResponseDTO> userOptionResDTO = this.userRepository.searchTenantUserOptions(tenantId, normalizedKeyword, branchId).
             stream().map(userOption -> 
