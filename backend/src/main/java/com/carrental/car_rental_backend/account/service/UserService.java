@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
+import com.carrental.car_rental_backend.account.dto.SuperAdminCreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.SuperAdminUserLookupResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UserDetailResponseDTO;
@@ -22,6 +23,8 @@ public interface UserService {
     Page<SuperAdminUserLookupResponseDTO> searchUsersForSuperAdmin(String keyword, Pageable pageable);
     
     UserDetailResponseDTO getUserById(UUID userId);
+
+    SuperAdminUserLookupResponseDTO spAdCreateUser (SuperAdminCreateUserRequestDTO request);
     
     UserDetailResponseDTO createUser(CreateUserRequestDTO request);
 

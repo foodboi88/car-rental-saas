@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.RoleSummaryDTO;
+import com.carrental.car_rental_backend.account.dto.SuperAdminCreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.SuperAdminUserLookupResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UserDetailResponseDTO;
@@ -85,9 +86,9 @@ public class UserServiceImpl implements UserService  {
         return userOptionResDTO;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     @Override 
     public Page<SuperAdminUserLookupResponseDTO> searchUsersForSuperAdmin(String keyword, Pageable pageable){
-        this.normalizeKeyword(keyword);
         String normalizedKeyword = this.normalizeKeyword(keyword);
         Page<SuperAdminUserLookupResponseDTO> superAdminLookup = userRepository.searchGlobalUsersForAdmin(normalizedKeyword, pageable).
         map(user -> SuperAdminUserLookupResponseDTO.builder().
@@ -404,9 +405,48 @@ public class UserServiceImpl implements UserService  {
 
     }
 
-    private String normalizeKeyword(String keyword){
-        if(keyword == null || keyword.isBlank()){
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
             return null;
-        } else return keyword.trim();
+        } else
+            return keyword.trim()
+                    .replace("!", "!!")
+                    .replace("%", "!%")
+                    .replace("_", "!_");
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public SuperAdminUserLookupResponseDTO spAdCreateUser(SuperAdminCreateUserRequestDTO request) {
+        String emailTrimed = request.getEmail().trim();
+        String fullNameTrimed = request.getFullname().trim();
+        String phone;
+        if(request.getPhone() != null && !request.getPhone().isBlank()){
+            phone = request.getPhone().trim();
+        } else phone = null;
+        Optional<User> userOpt = this.userRepository.findByEmailIgnoreCase(request.getEmail().trim());
+        if(userOpt.isPresent()){
+            throw new AppException(ErrorCode.BAD_REQUEST, "Email đã tồn tại trong hệ thống, vui lòng chọn ở danh sách tìm kiếm");
+        }
+        
+        User newUser = User.builder()
+            .email(emailTrimed)
+            .passwordHash(this.passwordEncoder.encode(request.getPassword()))
+            .fullname(fullNameTrimed)
+            .phone(phone)
+            .avatarUrl(request.getAvatarUrl())
+            .isActive(true)
+            .isSuperAdmin(false)
+            .build();
+        
+        User savedUser = this.userRepository.save(newUser);
+
+        return SuperAdminUserLookupResponseDTO.builder()
+            .id(savedUser.getId())
+            .email(savedUser.getEmail())
+            .fullname(savedUser.getFullname())
+            .phone(savedUser.getPhone())
+            .createdAt(savedUser.getCreatedAt())
+            .avatarUrl(savedUser.getAvatarUrl()).build();
     }
 }

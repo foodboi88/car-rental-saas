@@ -34,9 +34,9 @@ public interface UserRepository extends JpaRepository<User, UUID>{
       LEFT JOIN UserBranch ub ON ub.userId = u.id AND ub.tenantId = ut.tenantId
       WHERE ut.tenantId = :tenantId
       AND (:keyword IS NULL OR :keyword = ''
-        OR LOWER(u.fullname) LIKE LOWER(CONCAT('%', :keyword, '%'))
-        OR LOWER(u.email)    LIKE LOWER(CONCAT('%', :keyword, '%'))
-        OR LOWER(u.phone)    LIKE LOWER(CONCAT('%', :keyword, '%')))
+        OR LOWER(u.fullname) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+        OR LOWER(u.email)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+        OR LOWER(u.phone)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!') 
       AND (:roleId IS NULL OR ut.roleId = :roleId)
       AND (:isActive IS NULL OR u.isActive = :isActive)
       GROUP BY u.id, u.fullname, u.phone, r.name, r.code,
@@ -47,9 +47,9 @@ public interface UserRepository extends JpaRepository<User, UUID>{
       INNER JOIN UserTenant ut ON u.id = ut.userId
       WHERE ut.tenantId = :tenantId
       AND (:keyword IS NULL OR :keyword = ''
-        OR LOWER(u.fullname) LIKE LOWER(CONCAT('%', :keyword, '%'))
-        OR LOWER(u.email)    LIKE LOWER(CONCAT('%', :keyword, '%'))
-        OR LOWER(u.phone)    LIKE LOWER(CONCAT('%', :keyword, '%')))
+        OR LOWER(u.fullname) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+        OR LOWER(u.email)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+        OR LOWER(u.phone)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!')
       AND (:roleId IS NULL OR ut.roleId = :roleId)
       AND (:isActive IS NULL OR u.isActive = :isActive)
       """)
@@ -68,29 +68,23 @@ public interface UserRepository extends JpaRepository<User, UUID>{
         LEFT JOIN user_branches ub ON ub.user_id = u.id AND ub.tenant_id = :tenantId AND ub.status = 1
         WHERE ut.tenant_id = :tenantId AND u.is_active = true AND (:branchId IS NULL OR ub.branch_id = :branchId)
         AND (CAST(:keyword AS TEXT) IS NULL OR CAST(:keyword AS TEXT) = ''
-        OR u.full_name ILIKE CONCAT( '%', CAST(:keyword AS TEXT), '%' )
-        OR u.email ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%')
-        OR u.phone ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%'))
+        OR u.full_name ILIKE CONCAT( '%', CAST(:keyword AS TEXT), '%' ) ESCAPE '!'
+        OR u.email ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%') ESCAPE '!'
+        OR u.phone ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%') ESCAPE '!')
         ORDER BY u.full_name ASC LIMIT 20
       """, nativeQuery = true)
   List<UserOptionProjection> searchTenantUserOptions(
       @Param("tenantId") UUID tenantId, @Param("keyword") String keyword, @Param("branchId") UUID branchId);
 
   @Query(value = """
-    SELECT u.* FROM users u WHERE u.is_active = true AND COALESCE(u.is_super_admin, false) = false
-    AND (CAST(:keyword AS TEXT) IS NULL OR CAST(:keyword AS TEXT) = ''
-            OR u.full_name ILIKE CONCAT( '%', CAST(:keyword AS TEXT), '%' )
-            OR u.email ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%')
-            OR u.phone ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%'))
-    """,
-    countQuery = """
-    SELECT COUNT(*) FROM users u WHERE u.is_active = true AND COALESCE(u.is_super_admin, false) = false
-    AND (CAST(:keyword AS TEXT) IS NULL OR CAST(:keyword AS TEXT) = ''
-            OR u.full_name ILIKE CONCAT( '%', CAST(:keyword AS TEXT), '%' )
-            OR u.email ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%')
-            OR u.phone ILIKE CONCAT('%', CAST(:keyword AS TEXT), '%'))
-    """
-    ,nativeQuery = true)
+      SELECT u FROM User u
+      WHERE u.isActive = true
+        AND COALESCE(u.isSuperAdmin, false) = false
+        AND (:keyword IS NULL OR :keyword = ''
+             OR LOWER(u.fullname) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+             OR LOWER(u.email)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!'
+             OR LOWER(u.phone)    LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '!')
+      """)
 
   Page<User> searchGlobalUsersForAdmin(
     @Param("keyword") String keyword, Pageable pageable
