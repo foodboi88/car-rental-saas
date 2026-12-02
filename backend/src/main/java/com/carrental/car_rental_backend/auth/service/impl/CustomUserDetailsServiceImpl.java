@@ -40,10 +40,11 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   public UserPrincipal loadUserByIdAndTenantId(UUID userId, UUID tenantId) {
 
     Optional<User> user = this.userRepository.findById(userId);
-    if (user.isEmpty() || !Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa!");
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED);
+    if (!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa!");
 
     Optional<UserTenant> userInfoInTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId);
-    if (userInfoInTenant.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng không thuộc tenant này");
+    if (userInfoInTenant.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Người dùng không thuộc tenant này");
 
     UUID roleId = userInfoInTenant.get().getRoleId();
     if (roleId == null) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Người dùng chưa được phân vai trò trong nhà xe");
@@ -53,7 +54,7 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
 
     Optional<Tenant> tenant = this.tenantRepository.findById(tenantId);
     if (tenant.isEmpty()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy nhà xe");
-    if (!tenant.get().isActive()) throw new AppException(ErrorCode.FORBIDDEN, "Nhà xe của bạn đang chọn đã bị khóa");
+    if (!tenant.get().isActive()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Nhà xe của bạn đang chọn đã bị khóa");
 
     List<String> listOfPermission = this.permissionRepository.findAllPermissionCodeByRoleId(roleId);
 
@@ -64,7 +65,8 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   @Transactional(readOnly = true)
   public UserPrincipal loadSuperAdminById(UUID userId) {
     Optional<User> user = this.userRepository.findById(userId);
-    if(user.isEmpty() || !Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa!");
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED);
+    if (!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa!");
 
     if(!Boolean.TRUE.equals(user.get().getIsSuperAdmin())) throw new AppException(ErrorCode.FORBIDDEN, "User không phải SUPER ADMIN");
     
@@ -75,7 +77,8 @@ public class CustomUserDetailsServiceImpl implements CustomUserDetailsService {
   @Transactional(readOnly = true)
   public UserPrincipal loadUserById(UUID userId) {
     Optional<User> user = this.userRepository.findById(userId);
-    if(user.isEmpty() || !Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa!");    
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED);
+    if (!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa!");
     return UserPrincipal.create(user.get(), null, null, null);
   }
 }

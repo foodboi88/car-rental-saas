@@ -113,7 +113,7 @@ public class JwtProvider {
       return true;
     }catch (ExpiredJwtException ex) {
       log.error("JWT Token đã hết hạn: {}", ex.getMessage());
-      throw new AppException(ErrorCode.UNAUTHORIZED, "JWT Token đã hết hạn");
+      throw new AppException(ErrorCode.TOKEN_EXPIRED, "JWT Token đã hết hạn");
     }catch (SignatureException ex) {
       log.error("JWT Token chữ ký giả mạo / không đúng secret key: {}", ex.getMessage());
       throw new AppException(ErrorCode.UNAUTHORIZED, "JWT Token chữ ký giả mạo / không đúng secret key");

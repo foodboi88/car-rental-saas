@@ -376,6 +376,21 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_cleanup
 | `/api/v1/auth/sessions/{sessionId}` | `DELETE` | Authenticated *(mọi Role, không cần Permission Tenant, bypass tenant lock)* | `200 OK` | `UUID` (`sessionId` đã thu hồi) + `message` | `400 BAD_REQUEST` (self-revoke), `404 RESOURCE_NOT_FOUND` (không tồn tại / IDOR) |
 | `/api/v1/auth/sessions/revoke-others` | `POST` | Authenticated *(bypass tenant lock)* | `200 OK` | `Map` / `RevokeSessionsResponseDTO` (`revokedCount`) | `401 UNAUTHORIZED` |
 
+### 7.1.1 Bảng Mã Lỗi Chuẩn hóa cho Frontend Interceptor (`ErrorCode`)
+
+Để Frontend `HttpInterceptor` phân luồng điều hướng tự động **1-đối-1** (không phải đoán mò hay parse chuỗi `message`), hệ thống tách rạch ròi mã lỗi nghiệp vụ `error.code` trong JSON body:
+
+| HTTP Status | `ErrorCode` Enum | `error.code` (JSON) | Ngữ cảnh phát sinh | Hành động tự động của FE Interceptor |
+| :---: | :--- | :--- | :--- | :--- |
+| `401` | `TOKEN_EXPIRED` | `AUTH_TOKEN_EXPIRED` | Access Token hết hạn 15 phút (`JwtProvider`) | **CHỈ mã này** *(ngoại trừ URL `/auth/refresh-token`)* mới kích hoạt gọi ngầm `POST /api/v1/auth/refresh-token` → retry request cũ |
+| `401` | `SESSION_REVOKED` | `AUTH_SESSION_REVOKED` | Phiên bị thu hồi từ xa, bị LRU đá, hoặc quá hạn 7 ngày | **KHÔNG gọi refresh** → Clear state, hiện `error.message`, đá thẳng về `/login` |
+| `401` | `ACCOUNT_LOCKED` | `AUTH_ACCOUNT_LOCKED` | Tài khoản bị khóa (`users.is_active = false`) | **KHÔNG gọi refresh** → Clear state, hiện `error.message`, đá thẳng về `/login` |
+| `401` | `UNAUTHORIZED` | `AUTH_UNAUTHORIZED` | Sai mật khẩu, thiếu/giả mạo/sai định dạng token, user không tồn tại | Đá về `/login` *(riêng `POST /login` thì hiện lỗi sai thông tin đăng nhập)* |
+| `403` | `TENANT_ACCESS_DENIED` | `TENANT_ACCESS_DENIED` | Nhà xe bị khóa hoặc user bị gỡ/chưa phân quyền ở Nhà xe này | **KHÔNG đăng xuất** → Hiện `error.message`, redirect về **`/select-tenant`** |
+| `403` | `BRANCH_ACCESS_DENIED` | `BRANCH_ACCESS_DENIED` | Chi nhánh bị khóa hoặc user bị thu hồi quyền ở Chi nhánh này | **KHÔNG đăng xuất** → Hiện `error.message`, redirect về **`/select-branch`** |
+| `403` | `FORBIDDEN` | `AUTH_FORBIDDEN` | Thiếu Permission nghiệp vụ (`@PreAuthorize`) | **Ở yên tại trang hiện tại**, chỉ hiện Toast cảnh báo không đủ quyền |
+| `409` | `TENANT_CONTEXT_MISMATCH` | `TENANT_CONTEXT_MISMATCH` | Header `X-Tenant-Id` của Tab lệch với `tenant_id` trong JWT | Hiện cảnh báo lệch Tab → Yêu cầu người dùng tải lại trang (F5) để đồng bộ |
+
 ### 7.2 `UserSessionResponseDTO.java`
 - **Đường dẫn:** `backend/src/main/java/com/carrental/car_rental_backend/auth/dto/response/UserSessionResponseDTO.java`
 - **Annotations:** `@Data`, `@Builder`, `@NoArgsConstructor`, `@AllArgsConstructor`

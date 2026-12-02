@@ -621,8 +621,9 @@ Khi Access Token hết hạn (15 phút), Frontend tự động gọi ngầm:
   * Nếu đang ở màn chọn Chi nhánh → Cấp token mang tenant_id, roleCode + danh sách assignedBranches (chỉ lấy chi nhánh active & status = 1).
   * Nếu đang làm việc tại Chi nhánh (Dashboard/Booking):
     - Xác thực lại Chi nhánh (`findByIdAndTenantId`, active) và phân quyền nhân viên (`status = 1`, trừ TENANT_ADMIN).
-    - **Nếu Chi nhánh bị khóa / ngừng hoạt động / nhân viên bị thu hồi quyền:** Backend trả lỗi `403 Forbidden` ➔ Frontend bắt lỗi, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Chi Nhánh (`/select-branch`)** để chọn chi nhánh khác.
-    - **Nếu Nhà xe bị khóa:** Backend trả lỗi `403 Forbidden` ➔ Frontend bắt lỗi, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Nhà Xe (`/select-tenant`)** để chọn nhà xe khác (hoặc về `/login` nếu chỉ có 1 nhà xe).
+    - **Nếu Chi nhánh bị khóa / ngừng hoạt động / nhân viên bị thu hồi quyền:** Backend trả lỗi `403 Forbidden` kèm mã **`BRANCH_ACCESS_DENIED`** ➔ Frontend bắt đúng mã, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Chi Nhánh (`/select-branch`)** để chọn chi nhánh khác.
+    - **Nếu Nhà xe bị khóa / nhân viên bị gỡ khỏi Nhà xe:** Backend trả lỗi `403 Forbidden` kèm mã **`TENANT_ACCESS_DENIED`** ➔ Frontend bắt đúng mã, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Nhà Xe (`/select-tenant`)** để chọn nhà xe khác (hoặc về `/login` nếu không còn nhà xe nào).
+    - **Phân biệt lỗi `401` cho Interceptor:** Chỉ **`AUTH_TOKEN_EXPIRED`** mới kích hoạt Silent Refresh; các mã **`AUTH_SESSION_REVOKED`** (phiên bị thu hồi/LRU đá), **`AUTH_ACCOUNT_LOCKED`** (tài khoản bị khóa), **`AUTH_UNAUTHORIZED`** sẽ **không gọi refresh** mà đá thẳng về `/login`. Riêng lỗi thiếu quyền chức năng trả `403` + **`AUTH_FORBIDDEN`** (giữ nguyên trang, chỉ hiện Toast).
     - **Nếu bình thường:** Cấp token đầy đủ tenant_id, active_branch_id, roleCode, permissions.
 → Trả về Access Token mới trong Response Body và Refresh Token mới qua Set-Cookie header. Form đang nhập của người dùng được submit tiếp tục mà không bị gián đoạn hay mất dữ liệu!
 ```

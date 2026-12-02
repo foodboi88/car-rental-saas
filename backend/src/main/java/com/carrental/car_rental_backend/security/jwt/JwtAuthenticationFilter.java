@@ -106,7 +106,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter{
           }
           if (userIdStr != null && StringUtils.hasText(currentSessionId)) {
             boolean isValidSession = this.sessionManagerService.validateAndTouchSession(currentSessionUUID, userUUID);
-            if (!isValidSession) throw new AppException(ErrorCode.UNAUTHORIZED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi bởi thiết bị khác. Vui lòng đăng nhập lại !");
+            if (!isValidSession) throw new AppException(ErrorCode.SESSION_REVOKED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi bởi thiết bị khác. Vui lòng đăng nhập lại !");
           }
           if ( // Xử lý case người dùng đang dùng 2 tab để làm việc trên 1 tenant
             // Thì đổi tenant trên tab A mà không đổi trên tab B

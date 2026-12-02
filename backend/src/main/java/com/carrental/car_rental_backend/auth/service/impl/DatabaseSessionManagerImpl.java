@@ -91,7 +91,7 @@ public class DatabaseSessionManagerImpl implements SessionManagerService {
   @Transactional
   public void touchAndExtendSession(UUID sessionId, UUID userId) {
     if (sessionId == null || userId == null){
-      throw new AppException(ErrorCode.UNAUTHORIZED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại !");
+      throw new AppException(ErrorCode.SESSION_REVOKED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại !");
     }
     
     Instant now = Instant.now();
@@ -104,7 +104,7 @@ public class DatabaseSessionManagerImpl implements SessionManagerService {
     );
 
     if (numberOfUpdatedRow < 1) {
-      throw new AppException(ErrorCode.UNAUTHORIZED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại !");
+      throw new AppException(ErrorCode.SESSION_REVOKED, "Phiên đăng nhập trên thiết bị này đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại !");
     }
   }
 
