@@ -5,35 +5,37 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { toApiError } from '../../core/auth/api-error';
 import { nextRouteFor } from '../../core/auth/auth-routing';
 import { AuthService } from '../../core/auth/auth.service';
-import { SESSION_EXPIRED_REASON } from '../../core/auth/auth.interceptor';
+import { LogoutReason } from '../../core/models/auth.models';
 import { Icon } from '../../shared/icon/icon';
 import { ThemeToggle } from '../../shared/theme-toggle/theme-toggle';
-
-/**
- * Mật khẩu chung của các tài khoản mẫu trong dữ liệu seed (đã ghi trong README), chỉ dùng cho môi trường dev.
- * Các tài khoản bổ sung cho từng tình huống cần được chuẩn bị riêng trong DB dev, xem README.
- */
-const SEED_PASSWORD = 'Hieudvt@123';
 
 interface DemoAccount {
   label: string;
   email: string;
 }
 
-/** Tài khoản mẫu (chỉ hiện khi chạy dev) để bấm điền nhanh, mỗi vai trò và mỗi tình huống đăng nhập một tài khoản. */
+/**
+ * Tài khoản mẫu của seed V2 và dữ liệu thử trong README (chỉ hiện khi chạy dev). Bấm để điền email;
+ * mật khẩu không nằm trong code, xem README gốc.
+ */
 const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Super Admin', email: 'superadmin@carrental.vn' },
-  { label: 'Chủ nhà xe Hà Nội', email: 'minh.admin@rentcarhanoi.vn' },
-  { label: 'Chủ nhà xe Sài Gòn', email: 'mai.admin@saigonauto.vn' },
-  { label: 'Chủ nhà xe (chưa có chi nhánh)', email: 'chu.thu@thunghiem.vn' },
-  { label: 'Nhân viên Hà Nội', email: 'lan.staff@rentcarhanoi.vn' },
-  { label: 'Nhân viên Sài Gòn', email: 'bao.staff@saigonauto.vn' },
-  { label: 'Nhân viên (2 nhà xe)', email: 'multi.user@carrental.vn' },
-  { label: 'Sale Hà Nội', email: 'ha.sale@rentcarhanoi.vn' },
-  { label: 'Sale Sài Gòn', email: 'anh.sale@saigonauto.vn' },
-  { label: 'Tài khoản bị khóa', email: 'locked.user@rentcarhanoi.vn' },
-  { label: 'Nhà xe bị khóa', email: 'chu.khoa@thunghiem.vn' },
+  { label: 'Chủ 2 nhà xe', email: 'admin@rentcarhanoi.vn' },
+  { label: 'Nhân viên', email: 'staff@rentcarhanoi.vn' },
+  { label: 'Cộng tác viên', email: 'sale@rentcarhanoi.vn' },
+  { label: 'Nhân viên 2 nhà xe', email: 'hai.nha.xe@carrental.vn' },
+  { label: 'Tài khoản bị khóa', email: 'khoa@rentcarhanoi.vn' },
+  { label: 'Chưa có nhà xe', email: 'chua.co.nha.xe@carrental.vn' },
 ];
+
+/** Thông báo trên màn đăng nhập theo lý do bị đưa về (tham số `reason`). */
+export const LOGOUT_REASON_MESSAGES: Record<LogoutReason, string> = {
+  expired: 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
+  revoked: 'Phiên đăng nhập trên thiết bị này đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại.',
+  locked: 'Tài khoản đã bị khóa. Hãy liên hệ quản trị viên.',
+  'tenant-lost': 'Bạn không còn quyền ở nhà xe đang chọn. Vui lòng đăng nhập lại.',
+  'branch-lost': 'Bạn không còn quyền ở chi nhánh đang chọn. Vui lòng đăng nhập lại.',
+};
 
 @Component({
   selector: 'app-login',
@@ -58,15 +60,14 @@ export class Login {
   private readonly serverFieldErrors = signal<Record<string, string>>({});
 
   readonly demoAccounts = isDevMode() ? DEMO_ACCOUNTS : [];
-  readonly notice = computed(() =>
-    this.route.snapshot.queryParamMap.get('reason') === SESSION_EXPIRED_REASON
-      ? 'Phiên đăng nhập đã hết hạn hoặc tài khoản vừa đăng nhập ở nơi khác. Vui lòng đăng nhập lại.'
-      : null,
-  );
+  readonly notice = computed(() => {
+    const reason = this.route.snapshot.queryParamMap.get('reason');
+    return reason && reason in LOGOUT_REASON_MESSAGES ? LOGOUT_REASON_MESSAGES[reason as LogoutReason] : null;
+  });
 
-  /** Điền email và mật khẩu chung của tài khoản mẫu. */
+  /** Điền email của tài khoản mẫu; người dùng tự nhập mật khẩu. */
   fillAccount(account: DemoAccount): void {
-    this.form.patchValue({ email: account.email, password: SEED_PASSWORD });
+    this.form.patchValue({ email: account.email });
     this.errorMessage.set(null);
   }
 

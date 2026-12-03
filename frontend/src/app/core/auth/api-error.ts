@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { ApiFailure } from '../models/auth.models';
+import { ApiFailure } from '../models/api.models';
 
 export interface ApiError {
   status: number;

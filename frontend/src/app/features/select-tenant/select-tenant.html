@@ -25,7 +25,7 @@
               type="button"
               class="choice"
               [class.choice-current]="tenant.tenantId === user()?.tenantId"
-              [disabled]="!tenant.isActive || pendingTenantId() !== null"
+              [disabled]="!tenant.isActive || pendingTenantId() !== null || rejectedTenantIds().has(tenant.tenantId)"
               (click)="choose(tenant)"
             >
               <span>
@@ -34,6 +34,8 @@
               </span>
               @if (!tenant.isActive) {
                 <span class="chip chip-muted">Tạm ngưng</span>
+              } @else if (rejectedTenantIds().has(tenant.tenantId)) {
+                <span class="chip chip-muted">Không vào được</span>
               } @else if (pendingTenantId() === tenant.tenantId) {
                 <span class="chip">Đang vào...</span>
               } @else {

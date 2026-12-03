@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { AUTH_API, AuthService } from '../../core/auth/auth.service';
 import { AuthPayload } from '../../core/models/auth.models';
+import { NotificationService } from '../../core/notify/notification.service';
 import { authPayload, BRANCH_1, BRANCH_2, success, TENANT_A, TENANT_B } from '../../core/testing/auth-fixtures';
 import { AppShell } from './app-shell';
 
@@ -76,8 +77,8 @@ describe('AppShell', () => {
     const links = Array.from(root.querySelectorAll('.nav-link')).map((link) =>
       link.textContent?.replace(/\s+/g, ' ').trim(),
     );
-    expect(links).toEqual(['Tổng quan', 'Xe Sắp có']);
-    expect(root.querySelectorAll('a.nav-link')).toHaveLength(1);
+    expect(links).toEqual(['Tổng quan', 'Xe Sắp có', 'Thiết bị đăng nhập']);
+    expect(root.querySelectorAll('a.nav-link')).toHaveLength(2);
   });
 
   it('should_open_and_close_the_drawer_with_the_menu_button', async () => {
@@ -176,5 +177,59 @@ describe('AppShell', () => {
     http.expectOne(`${AUTH_API}/logout`).flush({ success: true, data: 'ok' });
 
     expect(TestBed.inject(AuthService).session()).toBeNull();
+  });
+
+  describe('tab lệch ngữ cảnh', () => {
+    const banner = () => root.querySelector('.mismatch');
+    const bannerButton = (label: string) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>('.mismatch button')).find((button) =>
+        button.textContent?.includes(label),
+      )!;
+
+    it('should_show_no_banner_while_the_tab_is_in_sync', async () => {
+      await renderAfterLogin(tenantUser());
+
+      expect(banner()).toBeNull();
+    });
+
+    it('should_show_the_banner_when_the_tab_is_flagged', async () => {
+      await renderAfterLogin(tenantUser());
+
+      TestBed.inject(NotificationService).raiseTabMismatch();
+      await settle();
+
+      expect(banner()?.textContent).toContain('Tab này không còn khớp với phiên đăng nhập');
+    });
+
+    it('should_ask_for_confirmation_before_reloading_the_page', async () => {
+      await renderAfterLogin(tenantUser());
+      const reload = vi.spyOn(fixture.componentInstance as unknown as { reloadWindow: () => void }, 'reloadWindow').mockImplementation(() => undefined);
+      TestBed.inject(NotificationService).raiseTabMismatch();
+      await settle();
+
+      bannerButton('Tải lại trang').click();
+      await settle();
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(banner()?.textContent).toContain('chưa lưu sẽ mất');
+
+      bannerButton('Tải lại ngay').click();
+      await settle();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('should_clear_only_the_local_session_when_logging_in_again', async () => {
+      await renderAfterLogin(tenantUser());
+      TestBed.inject(NotificationService).raiseTabMismatch();
+      await settle();
+
+      bannerButton('Đăng nhập lại').click();
+      await settle();
+
+      http.expectNone(`${AUTH_API}/logout`);
+      expect(TestBed.inject(AuthService).session()).toBeNull();
+      expect(TestBed.inject(NotificationService).tabMismatch()).toBe(false);
+    });
   });
 });

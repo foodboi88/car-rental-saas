@@ -117,6 +117,27 @@
   <div class="backdrop" (click)="closeAll()" aria-hidden="true"></div>
 
   <main class="content">
+    @if (tabMismatch()) {
+      <div class="mismatch" role="alert">
+        <p>
+          <strong>Tab này không còn khớp với phiên đăng nhập.</strong>
+          Ở tab khác bạn đã đổi nhà xe, chi nhánh hoặc tài khoản. Các thao tác ở tab này đang bị chặn để tránh ghi nhầm dữ liệu.
+        </p>
+        @if (confirmReload()) {
+          <p class="mismatch-warn">Dữ liệu đang nhập mà chưa lưu sẽ mất. Vẫn tải lại?</p>
+        }
+        <div class="mismatch-actions">
+          <button type="button" class="btn btn-primary btn-sm" (click)="reloadPage()">
+            <app-icon name="refresh" />{{ confirmReload() ? 'Tải lại ngay' : 'Tải lại trang' }}
+          </button>
+          @if (confirmReload()) {
+            <button type="button" class="btn btn-ghost btn-sm" (click)="confirmReload.set(false)">Chưa tải lại</button>
+          } @else {
+            <button type="button" class="btn btn-ghost btn-sm" (click)="loginAgain()">Đăng nhập lại</button>
+          }
+        </div>
+      </div>
+    }
     <router-outlet />
   </main>
 </div>

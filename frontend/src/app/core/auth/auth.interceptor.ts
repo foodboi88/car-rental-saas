@@ -1,60 +1,118 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpErrorResponse, HttpEvent, HttpHandlerFn, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Router } from '@angular/router';
-import { catchError, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, switchMap, throwError } from 'rxjs';
 
-import { nextRouteFor, ROUTES } from './auth-routing';
+import { SUPER_ADMIN_ROLE, TAB_CONTEXT_MISMATCH } from '../models/auth.models';
+import { NotificationService } from '../notify/notification.service';
+import { toApiError } from './api-error';
+import { AuthErrorHandler } from './auth-error-handler';
+import { AuthErrorSource, resolveAuthErrorAction } from './auth-error-policy';
 import { AUTH_API, AuthService } from './auth.service';
 
-/** Hai API này không cần token, và nếu chúng lỗi thì không được làm mới lại (tránh lặp vô hạn). */
-const PUBLIC_AUTH_CALLS = [`${AUTH_API}/login`, `${AUTH_API}/refresh-token`];
+/** Không gắn Bearer: hai API này dùng mật khẩu hoặc cookie. */
+const NO_BEARER_CALLS = [`${AUTH_API}/login`, `${AUTH_API}/refresh-token`];
+/** Không xử lý lỗi ở đây: nơi gọi (màn đăng nhập, `AuthService`) tự xử lý, tránh làm mới lồng nhau. */
+const SELF_HANDLED_CALLS = [...NO_BEARER_CALLS, `${AUTH_API}/logout`];
+const SELECT_CALLS = [`${AUTH_API}/select-tenant`, `${AUTH_API}/switch-branch`];
 
-export const SESSION_EXPIRED_REASON = 'expired';
+export const TAB_MISMATCH_MESSAGE = 'Tab này không còn khớp với phiên đăng nhập. Hãy tải lại trang trước khi thao tác.';
 
 /**
- * Gắn `Authorization: Bearer` cho API của backend. Gặp 401 thì làm mới token đúng một lần:
- * - làm mới lỗi: xóa phiên, về màn đăng nhập;
- * - làm mới được và nhà xe/chi nhánh vẫn như cũ (trường hợp bình thường, backend giữ ngữ cảnh
- *   trong refresh token): gửi lại request với token mới;
- * - làm mới được nhưng nhà xe/chi nhánh đã khác (ví dụ nhà xe bị đổi): không gửi lại
- *   (sẽ bị từ chối), đưa người dùng về màn chọn tương ứng.
+ * Gắn `Authorization: Bearer` và `X-Tenant-Id` cho API của backend, rồi xử lý lỗi auth theo
+ * `resolveAuthErrorAction` (mục 4.1, 4.2 của plan frontend):
+ * - `AUTH_TOKEN_EXPIRED`: làm mới đúng một lần. Ngữ cảnh khớp thì gửi lại một lần; lệch thì bật trạng thái
+ *   lệch tab và không gửi lại; làm mới lỗi thì xử lý lỗi đó như lỗi của refresh.
+ * - Đang ở trạng thái lệch tab: chặn request nghiệp vụ ngay tại frontend.
  */
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
-  const auth = inject(AuthService);
-  const router = inject(Router);
+  if (!request.url.startsWith('/api/')) return next(request);
 
-  if (!request.url.startsWith('/api/') || PUBLIC_AUTH_CALLS.some((url) => request.url.startsWith(url))) {
-    return next(request);
+  const auth = inject(AuthService);
+  const notifications = inject(NotificationService);
+  const errors = inject(AuthErrorHandler);
+
+  if (notifications.tabMismatch() && !request.url.startsWith(`${AUTH_API}/`)) {
+    return throwError(() => tabMismatchError(request.url));
+  }
+  if (SELF_HANDLED_CALLS.some((url) => request.url.startsWith(url))) {
+    return next(withAuthHeaders(request, auth));
   }
 
-  return next(withToken(request, auth.accessToken())).pipe(
+  const source: AuthErrorSource = SELECT_CALLS.some((url) => request.url.startsWith(url)) ? 'select' : 'request';
+
+  return next(withAuthHeaders(request, auth)).pipe(
     catchError((error: unknown) => {
-      if (!(error instanceof HttpErrorResponse) || error.status !== 401) {
+      if (!(error instanceof HttpErrorResponse)) return throwError(() => error);
+
+      const action = resolveAuthErrorAction(error.status, toApiError(error).code, source);
+      if (action.kind !== 'refresh-and-retry') {
+        errors.handle(action, error);
         return throwError(() => error);
       }
-
-      const before = auth.user();
-      return auth.refresh().pipe(
-        catchError((refreshError: unknown) => {
-          auth.clearSession();
-          void router.navigate([ROUTES.login], { queryParams: { reason: SESSION_EXPIRED_REASON } });
-          return throwError(() => refreshError);
-        }),
-        switchMap((payload) => {
-          const keptContext =
-            payload.user.tenantId === (before?.tenantId ?? null) &&
-            payload.user.activeBranchId === (before?.activeBranchId ?? null);
-          if (!keptContext) {
-            void router.navigateByUrl(nextRouteFor(auth.session()));
-            return throwError(() => error);
-          }
-          return next(withToken(request, payload.accessToken));
-        }),
-      );
+      return refreshThenRetry({ auth, notifications, errors }, request, next, error, source);
     }),
   );
 };
 
-function withToken(request: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
-  return token ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : request;
+interface InterceptorDeps {
+  auth: AuthService;
+  notifications: NotificationService;
+  errors: AuthErrorHandler;
+}
+
+/** Chạy ngoài ngữ cảnh DI (trong `catchError`), nên nhận sẵn các service thay vì gọi `inject()`. */
+function refreshThenRetry(
+  { auth, notifications, errors }: InterceptorDeps,
+  request: HttpRequest<unknown>,
+  next: HttpHandlerFn,
+  originalError: HttpErrorResponse,
+  source: AuthErrorSource,
+): Observable<HttpEvent<unknown>> {
+  return auth.refresh().pipe(
+    catchError((refreshError: unknown) => {
+      const status = refreshError instanceof HttpErrorResponse ? refreshError.status : -1;
+      errors.handle(resolveAuthErrorAction(status, toApiError(refreshError).code, 'refresh'), refreshError);
+      return throwError(() => refreshError);
+    }),
+    switchMap((result) => {
+      // Tab vừa tự đổi phiên trong lúc chờ: request cũ thuộc ngữ cảnh cũ, không gửi lại.
+      if (result.discarded) return throwError(() => originalError);
+      if (result.contextChanged) {
+        notifications.raiseTabMismatch();
+        return throwError(() => originalError);
+      }
+      return next(withAuthHeaders(request, auth)).pipe(
+        catchError((retryError: unknown) => {
+          if (retryError instanceof HttpErrorResponse) {
+            const action = resolveAuthErrorAction(retryError.status, toApiError(retryError).code, source);
+            // Vừa làm mới xong mà vẫn báo hết hạn: không làm mới lần hai.
+            errors.handle(action.kind === 'refresh-and-retry' ? { kind: 'logout', reason: 'expired' } : action, retryError);
+          }
+          return throwError(() => retryError);
+        }),
+      );
+    }),
+  );
+}
+
+function withAuthHeaders(request: HttpRequest<unknown>, auth: AuthService): HttpRequest<unknown> {
+  const headers: Record<string, string> = {};
+  const token = auth.accessToken();
+  if (token && !NO_BEARER_CALLS.some((url) => request.url.startsWith(url))) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const tenantId = auth.tabContext()?.tenantId;
+  if (tenantId && auth.user()?.roleCode !== SUPER_ADMIN_ROLE) {
+    headers['X-Tenant-Id'] = tenantId;
+  }
+  return Object.keys(headers).length ? request.clone({ setHeaders: headers }) : request;
+}
+
+function tabMismatchError(url: string): HttpErrorResponse {
+  return new HttpErrorResponse({
+    status: 409,
+    statusText: 'Conflict',
+    url,
+    error: { success: false, error: { code: TAB_CONTEXT_MISMATCH, message: TAB_MISMATCH_MESSAGE } },
+  });
 }

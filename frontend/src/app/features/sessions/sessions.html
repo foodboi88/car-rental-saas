@@ -1,0 +1,76 @@
+<div class="page-head-row">
+  <div class="page-head">
+    <h1 class="page-title">Thiết bị đăng nhập</h1>
+    <p class="muted">Mỗi tài khoản giữ tối đa 5 thiết bị. Đăng nhập thêm sẽ đẩy thiết bị lâu nhất ra.</p>
+  </div>
+  @if (otherCount() > 0 && !confirmingOthers()) {
+    <button type="button" class="btn btn-ghost" [disabled]="busy()" (click)="askRevokeOthers()">
+      <app-icon name="logout" />Đăng xuất các thiết bị khác
+    </button>
+  }
+</div>
+
+@if (confirmingOthers()) {
+  <div class="confirm" role="alertdialog" aria-label="Xác nhận đăng xuất các thiết bị khác">
+    <p>Đăng xuất {{ otherCount() }} thiết bị khác? Thiết bị này vẫn giữ đăng nhập.</p>
+    <div class="actions">
+      <button type="button" class="btn btn-danger-solid btn-sm" [disabled]="busy()" (click)="revokeOthers()">
+        {{ busy() ? 'Đang đăng xuất...' : 'Đăng xuất' }}
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy()" (click)="cancel()">Hủy</button>
+    </div>
+  </div>
+}
+
+@if (errorMessage(); as message) {
+  <div class="alert alert-error" role="alert">
+    {{ message }}
+    <button type="button" class="btn btn-ghost btn-sm" (click)="load()"><app-icon name="refresh" />Thử lại</button>
+  </div>
+}
+
+<ul class="session-list" [attr.aria-busy]="loading()">
+  @if (loading() && !sessions()) {
+    @for (row of skeletonRows; track row) {
+      <li class="card session"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-short"></span></li>
+    }
+  } @else {
+    @for (session of sessions(); track session.id) {
+      <li class="card session" [class.session-current]="session.isCurrent">
+        <div class="session-head">
+          <app-icon name="device" />
+          <strong class="session-name">{{ session.deviceName || 'Thiết bị không rõ tên' }}</strong>
+          @if (session.isCurrent) {
+            <span class="chip chip-amber">Thiết bị này</span>
+          }
+        </div>
+        <dl class="session-meta">
+          <div><dt>IP</dt><dd>{{ session.ipAddress || 'Không rõ' }}</dd></div>
+          <div><dt>Hoạt động lần cuối</dt><dd>{{ session.lastActiveAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+          <div><dt>Đăng nhập lúc</dt><dd>{{ session.createdAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+          <div><dt>Hết hạn</dt><dd>{{ session.expiresAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+        </dl>
+
+        @if (!session.isCurrent) {
+          @if (confirmingId() === session.id) {
+            <div class="confirm session-confirm" role="alertdialog" aria-label="Xác nhận thu hồi thiết bị">
+              <p>Thu hồi thiết bị này? Người đang dùng nó sẽ phải đăng nhập lại.</p>
+              <div class="actions">
+                <button type="button" class="btn btn-danger-solid btn-sm" [disabled]="busy()" (click)="revoke(session)">
+                  {{ busy() ? 'Đang thu hồi...' : 'Thu hồi' }}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy()" (click)="cancel()">Hủy</button>
+              </div>
+            </div>
+          } @else {
+            <button type="button" class="btn btn-danger btn-sm" [disabled]="busy()" (click)="askRevoke(session)">
+              <app-icon name="logout" />Thu hồi
+            </button>
+          }
+        }
+      </li>
+    } @empty {
+      <li class="empty">Không có thiết bị nào đang đăng nhập.</li>
+    }
+  }
+</ul>

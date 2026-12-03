@@ -614,3 +614,59 @@ textarea.input {
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- Khung chờ tải (onboarding.md mục 7.3: skeleton thay cho vòng xoay) ---------- */
+.skeleton {
+  display: block;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--line) 0%, var(--chip-muted-bg) 50%, var(--line) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Dải cảnh báo khi tab lệch ngữ cảnh với phiên đăng nhập (plan frontend, E3). */
+.mismatch {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--amber);
+  border-radius: var(--radius);
+  background: var(--amber-soft);
+  color: var(--text);
+}
+
+.mismatch p {
+  margin: 0;
+}
+
+.mismatch-warn {
+  color: var(--amber-text);
+  font-weight: 600;
+}
+
+.mismatch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mismatch-actions .btn {
+  min-height: 44px;
+}

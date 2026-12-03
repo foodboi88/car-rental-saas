@@ -45,25 +45,10 @@
 
     <section class="card">
       <h2 class="section-title">Phiên đăng nhập</h2>
-      <p class="muted">Làm mới token cấp lại access token mới và giữ nguyên nhà xe, chi nhánh đang chọn.</p>
+      <p class="muted">Làm mới token cấp lại access token mới và giữ nguyên nhà xe, chi nhánh đang chọn. Xem và thu hồi các thiết bị khác ở trang "Thiết bị đăng nhập".</p>
       <button type="button" class="btn btn-primary" [disabled]="refreshing()" (click)="refreshToken()">
         <app-icon name="refresh" />{{ refreshing() ? 'Đang làm mới...' : 'Làm mới token' }}
       </button>
-    </section>
-
-    <section class="card dash-wide" aria-label="Nhật ký auth">
-      <h2 class="section-title">Nhật ký các lần gọi auth</h2>
-      <ul class="events">
-        @for (event of events(); track event) {
-          <li [class.event-error]="!event.ok">
-            <span class="mono">{{ event.at | date: 'HH:mm:ss' }}</span>
-            <strong>{{ event.action }}</strong>
-            <span class="muted">{{ event.detail }}</span>
-          </li>
-        } @empty {
-          <li class="muted">Chưa có sự kiện</li>
-        }
-      </ul>
     </section>
   </div>
 }

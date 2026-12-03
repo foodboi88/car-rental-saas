@@ -9,6 +9,8 @@ export interface NavItem {
   /** Mã quyền cần có (lấy từ `permissions` của phiên). Không ghi thì ai cũng thấy. */
   permission?: string;
   superAdminOnly?: boolean;
+  /** Mục của chính tài khoản (không theo quyền nhà xe): Super Admin và người dùng nhà xe đều thấy. */
+  everyone?: boolean;
 }
 
 /** Thêm module mới: thêm một dòng ở đây và một route con trong `app.routes.ts`. */
@@ -21,6 +23,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Khách hàng', icon: 'user', permission: 'booking:read' },
   { label: 'Đơn thuê', icon: 'calendar', permission: 'booking:read' },
   { label: 'Báo cáo', icon: 'chart', permission: 'report:view_revenue' },
+  { label: 'Thiết bị đăng nhập', icon: 'device', path: '/sessions', everyone: true },
 ];
 
 /** Super Admin chỉ thấy mục dành riêng cho họ; người dùng nhà xe thấy mục khớp với quyền được cấp. */
@@ -30,6 +33,7 @@ export function visibleNavItems(user: UserInfo | null): NavItem[] {
   const isSuperAdmin = user.roleCode === SUPER_ADMIN_ROLE;
   const granted = new Set(user.permissions ?? []);
   return NAV_ITEMS.filter((item) => {
+    if (item.everyone) return true;
     if (item.superAdminOnly) return isSuperAdmin;
     if (!item.permission) return true;
     return !isSuperAdmin && granted.has(item.permission);

@@ -257,6 +257,7 @@ Component ──gọi──> Feature service (TenantService, SuperAdminUserServi
 | `core/notify/notification.service.ts` + spec, `shared/toast-host/toast-host.ts` | tạo | T08 |
 | `app.ts`, `layout/app-shell/*` | sửa | T08 |
 | `core/auth/auth.interceptor.ts` + spec | sửa | T09 |
+| `core/auth/auth-error-handler.ts` | tạo | T09 (thêm khi làm: thực hiện hành động của `resolveAuthErrorAction`, dùng chung cho interceptor và nút "Làm mới token" ở trang chủ) |
 | `features/login/*`, `features/select-tenant/*`, `features/select-branch/*` | sửa | T10 |
 | `core/auth/session.service.ts` + spec, `features/sessions/*` | tạo | T11 |
 | `app.routes.ts`, `core/navigation/nav-items.ts` + spec | sửa | T11 |
@@ -504,6 +505,8 @@ T12–T19 viết và chạy unit test được song song giai đoạn 2. Chạy 
 **Mốc T01 (03/12/2026):** `frontend/` lấy từ `e47aed8` (74 file). `npm ci` xong (Node 22.23.4, npm 10.9.9). `ng build` qua. `ng test --watch=false`: 17 file, **163/163 test đạt**, không có test lỗi gốc (test cũ dùng dữ liệu giả nên chưa lộ chỗ lệch API). Chạy `ng serve`: trang chủ `200`, `POST /api/v1/auth/login` qua proxy `4200 → 8080` trả `200` kèm cookie `refreshToken` (`Path=/api/v1/auth; Secure; HttpOnly; SameSite=Strict`).
 
 **Dữ liệu thử T03 (03/12/2026, DB `car_rental_integration`):** tạo nhà xe `RentCar Test 2` (`rentcar-test-2.vn`) với `admin@rentcarhanoi.vn` làm chủ (`201`). Đăng nhập `admin@rentcarhanoi.vn` trả `tenantId = null`, `availableTenants` = `hanoi.carrental.local`, `rentcar-test-2.vn` (đều `TENANT_ADMIN`). Chạy lại đoạn lệnh trong README trả `409 TENANT_DOMAIN_ALREADY_EXISTS` đúng như ghi.
+
+**Kết quả giai đoạn 2 (03/12/2026):** T04–T11 xong. `ng build` qua (không cảnh báo ngân sách CSS sau khi chuyển kiểu dải cảnh báo vào `styles.css`). `ng test --watch=false`: 20 file, **220/220 đạt** (thêm `auth-error-policy.spec.ts` 20 test, `notification.service.spec.ts`, `sessions.spec.ts`, viết lại `auth.service.spec.ts` và `auth.interceptor.spec.ts`, thêm ca 403 cho màn chọn nhà xe, dải lệch tab, 5 lý do trên màn đăng nhập). Khác plan: (1) thêm `AuthErrorHandler`; (2) `RefreshResult` có thêm `discarded` cho E16; (3) màn đăng nhập chỉ điền email của tài khoản mẫu, bỏ mật khẩu seed viết cứng trong code cũ; danh sách tài khoản mẫu đổi theo seed V2; (4) `UserInfo.roleCode` cho phép `null` (backend trả `null` khi chưa chọn nhà xe); (5) không tách `session.service.spec.ts`, các API của `SessionService` được kiểm qua `sessions.spec.ts`. Chưa chạy thử trên trình duyệt với backend thật (gộp ở T20).
 
 **Kết quả T20:** _(ghi ở T20)_
 

@@ -21,17 +21,23 @@ export class SelectTenant {
   readonly tenants = this.auth.availableTenants;
   readonly pendingTenantId = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  /** Nhà xe vừa bị backend từ chối (khóa hoặc mất quyền): không cho bấm lại, chọn nhà xe khác. */
+  readonly rejectedTenantIds = signal<ReadonlySet<string>>(new Set());
 
   choose(tenant: TenantSummary): void {
-    if (!tenant.isActive || this.pendingTenantId()) return;
+    if (!tenant.isActive || this.pendingTenantId() || this.rejectedTenantIds().has(tenant.tenantId)) return;
 
     this.errorMessage.set(null);
     this.pendingTenantId.set(tenant.tenantId);
     this.auth.selectTenant(tenant.tenantId).subscribe({
       next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
       error: (error: unknown) => {
+        const apiError = toApiError(error);
         this.pendingTenantId.set(null);
-        this.errorMessage.set(toApiError(error).message);
+        this.errorMessage.set(apiError.message);
+        if (apiError.status === 403) {
+          this.rejectedTenantIds.update((ids) => new Set([...ids, tenant.tenantId]));
+        }
       },
     });
   }

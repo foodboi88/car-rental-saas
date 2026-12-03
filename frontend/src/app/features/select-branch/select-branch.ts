@@ -22,17 +22,23 @@ export class SelectBranch {
   readonly canChangeTenant = computed(() => this.auth.availableTenants().length > 1);
   readonly pendingBranchId = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  /** Chi nhánh vừa bị backend từ chối (khóa hoặc mất quyền): không cho bấm lại, chọn chi nhánh khác. */
+  readonly rejectedBranchIds = signal<ReadonlySet<string>>(new Set());
 
   choose(branch: BranchSummary): void {
-    if (this.pendingBranchId()) return;
+    if (this.pendingBranchId() || this.rejectedBranchIds().has(branch.branchId)) return;
 
     this.errorMessage.set(null);
     this.pendingBranchId.set(branch.branchId);
     this.auth.switchBranch(branch.branchId).subscribe({
       next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
       error: (error: unknown) => {
+        const apiError = toApiError(error);
         this.pendingBranchId.set(null);
-        this.errorMessage.set(toApiError(error).message);
+        this.errorMessage.set(apiError.message);
+        if (apiError.status === 403) {
+          this.rejectedBranchIds.update((ids) => new Set([...ids, branch.branchId]));
+        }
       },
     });
   }

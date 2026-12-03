@@ -2,8 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
+import { RefreshResult, UserInfo } from '../models/auth.models';
+import { NotificationService } from '../notify/notification.service';
 import { authPayload, failure, success, TENANT_A, TENANT_B } from '../testing/auth-fixtures';
 import { AUTH_API, AuthService } from './auth.service';
+
+const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
 describe('AuthService', () => {
   let auth: AuthService;
@@ -17,147 +21,244 @@ describe('AuthService', () => {
 
   afterEach(() => http.verify());
 
-  it('should_store_session_and_token_in_memory_after_login', () => {
+  function loginAs(user: Partial<UserInfo>, accessToken = 'token-1'): void {
     auth.login('user@example.com', 'secret').subscribe();
+    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ accessToken, user })));
+  }
 
-    const request = http.expectOne(`${AUTH_API}/login`);
-    expect(request.request.body).toEqual({ email: 'user@example.com', password: 'secret' });
-    request.flush(success(authPayload({ accessToken: 'token-1', user: { fullname: 'An' } })));
+  function refreshWith(user: Partial<UserInfo>, accessToken = 'token-2'): RefreshResult | undefined {
+    let result: RefreshResult | undefined;
+    auth.refresh().subscribe((value) => (result = value));
+    http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload({ accessToken, user })));
+    return result;
+  }
 
-    expect(auth.accessToken()).toBe('token-1');
-    expect(auth.user()?.fullname).toBe('An');
+  describe('phiên đăng nhập', () => {
+    it('should_store_session_and_token_in_memory_after_login', () => {
+      auth.login('user@example.com', 'secret').subscribe();
+
+      const request = http.expectOne(`${AUTH_API}/login`);
+      expect(request.request.body).toEqual({ email: 'user@example.com', password: 'secret' });
+      request.flush(success(authPayload({ accessToken: 'token-1', user: { fullname: 'An' } })));
+
+      expect(auth.accessToken()).toBe('token-1');
+      expect(auth.user()?.fullname).toBe('An');
+    });
+
+    it('should_not_expose_the_access_token_through_the_session_signal_or_web_storage', () => {
+      loginAs({}, 'token-1');
+
+      expect(JSON.stringify(auth.session())).not.toContain('token-1');
+      expect(JSON.stringify(localStorage)).not.toContain('token-1');
+      expect(JSON.stringify(sessionStorage)).not.toContain('token-1');
+    });
+
+    it('should_compute_expiry_from_expires_in_seconds', () => {
+      const before = Date.now();
+      auth.login('user@example.com', 'secret').subscribe();
+      http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ expiresIn: 900 })));
+
+      const expiresAt = auth.session()?.expiresAt ?? 0;
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 900_000);
+      expect(expiresAt).toBeLessThan(before + 900_000 + 5_000);
+    });
+
+    it('should_send_active_branch_id_when_switching_branch', () => {
+      auth.switchBranch('branch-1').subscribe();
+
+      const request = http.expectOne(`${AUTH_API}/switch-branch`);
+      expect(request.request.body).toEqual({ activeBranchId: 'branch-1' });
+      request.flush(success(authPayload()));
+    });
+
+    it('should_keep_no_session_when_login_is_rejected', () => {
+      let failed = false;
+      auth.login('user@example.com', 'wrong').subscribe({ error: () => (failed = true) });
+
+      http.expectOne(`${AUTH_API}/login`).flush(failure('AUTH_UNAUTHORIZED', 'Sai mật khẩu'), UNAUTHORIZED);
+
+      expect(failed).toBe(true);
+      expect(auth.session()).toBeNull();
+    });
   });
 
-  it('should_not_expose_the_access_token_through_the_session_signal_or_web_storage', () => {
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ accessToken: 'token-1' })));
+  describe('danh sách nhà xe', () => {
+    it('should_keep_previous_tenant_list_of_the_same_user_when_response_has_none', () => {
+      auth.login('user@example.com', 'secret').subscribe();
+      http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ availableTenants: [TENANT_A, TENANT_B] })));
 
-    expect(JSON.stringify(auth.session())).not.toContain('token-1');
-    expect(JSON.stringify(localStorage)).not.toContain('token-1');
-    expect(JSON.stringify(sessionStorage)).not.toContain('token-1');
+      auth.selectTenant('tenant-a').subscribe();
+      http
+        .expectOne(`${AUTH_API}/select-tenant`)
+        .flush(success(authPayload({ availableTenants: null, user: { tenantId: 'tenant-a' } })));
+
+      expect(auth.availableTenants()).toEqual([TENANT_A, TENANT_B]);
+    });
+
+    it('should_drop_the_tenant_list_when_another_user_logs_in', () => {
+      auth.login('a@example.com', 'secret').subscribe();
+      http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ availableTenants: [TENANT_A, TENANT_B] })));
+
+      auth.login('b@example.com', 'secret').subscribe();
+      http
+        .expectOne(`${AUTH_API}/login`)
+        .flush(success(authPayload({ availableTenants: null, user: { id: 'user-2' } })));
+
+      expect(auth.availableTenants()).toEqual([]);
+    });
   });
 
-  it('should_compute_expiry_from_expires_in_seconds', () => {
-    const before = Date.now();
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ expiresIn: 900 })));
+  describe('ngữ cảnh tab', () => {
+    it('should_take_the_tab_context_from_the_login_payload', () => {
+      loginAs({ id: 'u1', tenantId: 'A' });
 
-    const expiresAt = auth.session()?.expiresAt ?? 0;
-    expect(expiresAt).toBeGreaterThanOrEqual(before + 900_000);
-    expect(expiresAt).toBeLessThan(before + 900_000 + 5_000);
+      expect(auth.tabContext()).toEqual({ userId: 'u1', tenantId: 'A', branchId: null });
+    });
+
+    it('should_update_the_branch_of_the_tab_context_after_switching_branch', () => {
+      loginAs({ id: 'u1', tenantId: 'A' });
+
+      auth.switchBranch('b1').subscribe();
+      http
+        .expectOne(`${AUTH_API}/switch-branch`)
+        .flush(success(authPayload({ user: { id: 'u1', tenantId: 'A', activeBranchId: 'b1' } })));
+
+      expect(auth.tabContext()?.branchId).toBe('b1');
+    });
+
+    it('should_use_the_new_token_when_refresh_keeps_the_same_context', () => {
+      loginAs({ id: 'u1', tenantId: 'A' }, 'token-1');
+
+      const result = refreshWith({ id: 'u1', tenantId: 'A' }, 'token-2');
+
+      expect(result).toMatchObject({ contextChanged: false, discarded: false });
+      expect(auth.accessToken()).toBe('token-2');
+    });
+
+    it('should_keep_the_old_token_and_context_when_refresh_returns_another_tenant', () => {
+      loginAs({ id: 'u1', tenantId: 'A' }, 'token-1');
+
+      const result = refreshWith({ id: 'u1', tenantId: 'B' }, 'token-2');
+
+      expect(result?.contextChanged).toBe(true);
+      expect(auth.accessToken()).toBe('token-1');
+      expect(auth.tabContext()?.tenantId).toBe('A');
+    });
+
+    it('should_report_a_change_when_only_the_branch_differs', () => {
+      loginAs({ id: 'u1', tenantId: 'A', activeBranchId: 'b1' });
+
+      expect(refreshWith({ id: 'u1', tenantId: 'A', activeBranchId: 'b2' })?.contextChanged).toBe(true);
+    });
+
+    it('should_report_a_change_when_the_cookie_belongs_to_another_user', () => {
+      loginAs({ id: 'u1', tenantId: 'A' });
+
+      expect(refreshWith({ id: 'u2', tenantId: 'A' })?.contextChanged).toBe(true);
+    });
+
+    it('should_report_a_change_when_the_tab_is_still_choosing_a_tenant_and_another_tab_already_chose', () => {
+      loginAs({ id: 'u1', tenantId: null });
+
+      expect(refreshWith({ id: 'u1', tenantId: 'A' })?.contextChanged).toBe(true);
+    });
+
+    it('should_discard_a_refresh_result_that_arrives_after_the_tab_selected_another_tenant', () => {
+      loginAs({ id: 'u1', tenantId: 'A' }, 'token-1');
+      let result: RefreshResult | undefined;
+      auth.refresh().subscribe((value) => (result = value));
+      const pendingRefresh = http.expectOne(`${AUTH_API}/refresh-token`);
+
+      auth.selectTenant('B').subscribe();
+      http
+        .expectOne(`${AUTH_API}/select-tenant`)
+        .flush(success(authPayload({ accessToken: 'token-b', user: { id: 'u1', tenantId: 'B' } })));
+      pendingRefresh.flush(success(authPayload({ accessToken: 'token-stale', user: { id: 'u1', tenantId: 'A' } })));
+
+      expect(result?.discarded).toBe(true);
+      expect(auth.accessToken()).toBe('token-b');
+      expect(auth.tabContext()?.tenantId).toBe('B');
+    });
+
+    it('should_take_the_context_from_the_cookie_when_restoring_a_tab_without_context', () => {
+      let restored: boolean | undefined;
+      auth.restoreSession().subscribe((value) => (restored = value));
+
+      http
+        .expectOne(`${AUTH_API}/refresh-token`)
+        .flush(success(authPayload({ user: { id: 'u1', tenantId: 'A', activeBranchId: 'b1' } })));
+
+      expect(restored).toBe(true);
+      expect(auth.tabContext()).toEqual({ userId: 'u1', tenantId: 'A', branchId: 'b1' });
+    });
   });
 
-  it('should_keep_previous_tenant_list_when_response_has_none', () => {
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ availableTenants: [TENANT_A, TENANT_B] })));
+  describe('làm mới token', () => {
+    it('should_share_one_request_when_refresh_is_called_twice_at_the_same_time', () => {
+      const results: string[] = [];
+      auth.refresh().subscribe((result) => results.push(result.payload.accessToken));
+      auth.refresh().subscribe((result) => results.push(result.payload.accessToken));
 
-    auth.selectTenant('tenant-a').subscribe();
-    http.expectOne(`${AUTH_API}/select-tenant`).flush(success(authPayload({ availableTenants: null })));
+      http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload({ accessToken: 'fresh' })));
 
-    expect(auth.availableTenants()).toEqual([TENANT_A, TENANT_B]);
+      expect(results).toEqual(['fresh', 'fresh']);
+    });
+
+    it('should_allow_a_new_refresh_request_after_the_previous_one_finished', () => {
+      auth.refresh().subscribe();
+      http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload()));
+
+      auth.refresh().subscribe();
+
+      http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload()));
+    });
+
+    it('should_report_not_restored_and_show_no_toast_when_there_is_no_refresh_cookie', () => {
+      let restored: boolean | undefined;
+      auth.restoreSession().subscribe((value) => (restored = value));
+
+      http
+        .expectOne(`${AUTH_API}/refresh-token`)
+        .flush(failure('AUTH_UNAUTHORIZED', 'Không tìm thấy Refresh Token'), UNAUTHORIZED);
+
+      expect(restored).toBe(false);
+      expect(auth.session()).toBeNull();
+      expect(TestBed.inject(NotificationService).toasts()).toEqual([]);
+    });
   });
 
-  it('should_send_active_branch_id_when_switching_branch', () => {
-    auth.switchBranch('branch-1').subscribe();
+  describe('đăng xuất', () => {
+    it('should_clear_local_session_after_logout', () => {
+      loginAs({});
 
-    const request = http.expectOne(`${AUTH_API}/switch-branch`);
-    expect(request.request.body).toEqual({ activeBranchId: 'branch-1' });
-    request.flush(success(authPayload()));
-  });
+      auth.logout().subscribe();
+      http.expectOne(`${AUTH_API}/logout`).flush({ success: true, data: 'ok' });
 
-  it('should_record_a_failed_event_and_keep_no_session_when_login_is_rejected', () => {
-    let failed = false;
-    auth.login('user@example.com', 'wrong').subscribe({ error: () => (failed = true) });
+      expect(auth.session()).toBeNull();
+      expect(auth.accessToken()).toBeNull();
+    });
 
-    http
-      .expectOne(`${AUTH_API}/login`)
-      .flush(failure('AUTH_UNAUTHORIZED', 'Sai mật khẩu'), { status: 401, statusText: 'Unauthorized' });
+    it('should_clear_local_session_even_when_logout_request_fails', () => {
+      loginAs({});
 
-    expect(failed).toBe(true);
-    expect(auth.session()).toBeNull();
-    expect(auth.events()[0]).toMatchObject({ action: 'Đăng nhập', ok: false });
-  });
+      auth.logout().subscribe();
+      http.expectOne(`${AUTH_API}/logout`).flush(null, { status: 500, statusText: 'Server Error' });
 
-  it('should_share_one_request_when_refresh_is_called_twice_at_the_same_time', () => {
-    const results: string[] = [];
-    auth.refresh().subscribe((payload) => results.push(payload.accessToken));
-    auth.refresh().subscribe((payload) => results.push(payload.accessToken));
+      expect(auth.session()).toBeNull();
+      expect(auth.accessToken()).toBeNull();
+    });
 
-    http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload({ accessToken: 'fresh' })));
+    it('should_drop_tenant_list_tab_context_and_tab_mismatch_when_clearing_the_session', () => {
+      auth.login('user@example.com', 'secret').subscribe();
+      http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ availableTenants: [TENANT_A] })));
+      const notifications = TestBed.inject(NotificationService);
+      notifications.raiseTabMismatch();
 
-    expect(results).toEqual(['fresh', 'fresh']);
-  });
+      auth.clearSession();
 
-  it('should_allow_a_new_refresh_request_after_the_previous_one_finished', () => {
-    auth.refresh().subscribe();
-    http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload()));
-
-    auth.refresh().subscribe();
-
-    http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload()));
-  });
-
-  it('should_restore_session_when_refresh_cookie_is_valid', () => {
-    let restored: boolean | undefined;
-    auth.restoreSession().subscribe((value) => (restored = value));
-
-    http.expectOne(`${AUTH_API}/refresh-token`).flush(success(authPayload()));
-
-    expect(restored).toBe(true);
-    expect(auth.session()).not.toBeNull();
-  });
-
-  it('should_report_not_restored_when_refresh_is_rejected', () => {
-    let restored: boolean | undefined;
-    auth.restoreSession().subscribe((value) => (restored = value));
-
-    http
-      .expectOne(`${AUTH_API}/refresh-token`)
-      .flush(failure('AUTH_UNAUTHORIZED', 'x'), { status: 401, statusText: 'Unauthorized' });
-
-    expect(restored).toBe(false);
-    expect(auth.session()).toBeNull();
-  });
-
-  it('should_not_log_an_error_event_when_restoring_a_session_fails_silently', () => {
-    auth.restoreSession().subscribe();
-
-    http
-      .expectOne(`${AUTH_API}/refresh-token`)
-      .flush(failure('AUTH_UNAUTHORIZED', 'x'), { status: 401, statusText: 'Unauthorized' });
-
-    expect(auth.events()).toEqual([]);
-  });
-
-  it('should_clear_local_session_after_logout', () => {
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload()));
-
-    auth.logout().subscribe();
-    http.expectOne(`${AUTH_API}/logout`).flush({ success: true, data: 'ok' });
-
-    expect(auth.session()).toBeNull();
-    expect(auth.accessToken()).toBeNull();
-  });
-
-  it('should_clear_local_session_even_when_logout_request_fails', () => {
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload()));
-
-    auth.logout().subscribe();
-    http.expectOne(`${AUTH_API}/logout`).flush(null, { status: 500, statusText: 'Server Error' });
-
-    expect(auth.session()).toBeNull();
-    expect(auth.accessToken()).toBeNull();
-  });
-
-  it('should_drop_the_tenant_list_after_logout', () => {
-    auth.login('user@example.com', 'secret').subscribe();
-    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({ availableTenants: [TENANT_A] })));
-
-    auth.logout().subscribe();
-    http.expectOne(`${AUTH_API}/logout`).flush({ success: true, data: 'ok' });
-
-    expect(auth.availableTenants()).toEqual([]);
+      expect(auth.availableTenants()).toEqual([]);
+      expect(auth.tabContext()).toBeNull();
+      expect(notifications.tabMismatch()).toBe(false);
+    });
   });
 });

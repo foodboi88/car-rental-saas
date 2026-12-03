@@ -19,20 +19,24 @@
             type="button"
             class="choice"
             [class.choice-current]="branch.branchId === user()?.activeBranchId"
-            [disabled]="pendingBranchId() !== null"
+            [disabled]="pendingBranchId() !== null || rejectedBranchIds().has(branch.branchId)"
             (click)="choose(branch)"
           >
             <span>
               <span class="choice-name">{{ branch.branchName }}</span><br />
               <span class="choice-meta">{{ branch.address || 'Chưa có địa chỉ' }}</span>
             </span>
-            @if (pendingBranchId() === branch.branchId) {
+            @if (rejectedBranchIds().has(branch.branchId)) {
+              <span class="chip chip-muted">Không vào được</span>
+            } @else if (pendingBranchId() === branch.branchId) {
               <span class="chip">Đang vào...</span>
             } @else if (branch.branchId === user()?.activeBranchId) {
               <span class="chip chip-amber">Đang chọn</span>
             }
           </button>
         </li>
+      } @empty {
+        <li class="alert alert-info" role="status">Bạn chưa được phân công chi nhánh nào. Hãy liên hệ chủ nhà xe.</li>
       }
     </ul>
 

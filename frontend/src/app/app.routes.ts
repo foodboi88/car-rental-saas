@@ -27,6 +27,7 @@ export const routes: Routes = [
     loadComponent: () => import('./layout/app-shell/app-shell').then((m) => m.AppShell),
     children: [
       { path: 'home', loadComponent: () => import('./features/home/home').then((m) => m.Home) },
+      { path: 'sessions', loadComponent: () => import('./features/sessions/sessions').then((m) => m.Sessions) },
       {
         path: 'tenants',
         canActivate: [superAdminGuard],

@@ -18,37 +18,35 @@ Frontend gọi cùng gốc `/api`; máy chủ dev chuyển tiếp sang backend �
 
 ## Tài khoản thử
 
-Mật khẩu chung của dữ liệu mẫu ghi ở [README gốc](../README.md).
+Mật khẩu chung của mọi tài khoản dưới đây ghi ở [README gốc](../README.md). Các tài khoản có dấu * chỉ có sau bước "Dữ liệu thử".
 
-| Tài khoản | Kiểu | Sau khi đăng nhập |
+| Tài khoản | Tình huống | Sau khi đăng nhập |
 |---|---|---|
 | `superadmin@carrental.vn` | Super Admin | Trang chủ, menu "Nhà xe" |
-| `admin@rentcarhanoi.vn` | Chủ của 2 nhà xe (sau bước "Dữ liệu thử") | Màn chọn nhà xe |
-| `staff@rentcarhanoi.vn` | Nhân viên, 1 nhà xe, 2 chi nhánh | Màn chọn chi nhánh |
-| `sale@rentcarhanoi.vn` | Cộng tác viên, 1 nhà xe, chưa có chi nhánh | Trang chủ |
+| `admin@rentcarhanoi.vn` * | Chủ của 2 nhà xe | Màn chọn nhà xe. RentCar Hà Nội: chọn chi nhánh (chủ thấy mọi chi nhánh). RentCar Sài Gòn: chọn chi nhánh Thủ Đức |
+| `staff@rentcarhanoi.vn` | Nhân viên 1 nhà xe, 2 chi nhánh | Màn chọn chi nhánh |
+| `sale@rentcarhanoi.vn` | Cộng tác viên, chưa có chi nhánh | Trang chủ |
+| `hai.nha.xe@carrental.vn` * | Nhân viên ở 2 nhà xe, mỗi nơi có chi nhánh | Màn chọn nhà xe, rồi chọn chi nhánh. Dùng để thử 2 tab lệch nhà xe hoặc lệch chi nhánh |
+| `khoa@rentcarhanoi.vn` * | Tài khoản bị khóa | Lỗi `AUTH_ACCOUNT_LOCKED` ngay trên form |
+| `chua.co.nha.xe@carrental.vn` * | Chưa thuộc nhà xe nào | Lỗi `TENANT_ACCESS_DENIED` ngay trên form |
 
 Mỗi tài khoản giữ tối đa 5 phiên. Đăng nhập lần thứ 6 sẽ đẩy phiên cũ nhất ra, nên đăng xuất sau khi thử xong.
 
 ## Dữ liệu thử
 
-Seed V2 chỉ có một nhà xe (`hanoi.carrental.local`). Để thử các ca nhiều nhà xe và nhiều tab, tạo thêm nhà xe thứ hai với `admin@rentcarhanoi.vn` làm chủ. Chạy một lần trên DB mới, bằng Git Bash, thay `<mật khẩu>` bằng mật khẩu chung:
+Chạy một lần trên DB mới, theo thứ tự, bằng Git Bash trong thư mục `frontend/` (backend đang chạy ở 8080, thay `<tên DB>` bằng DB backend đang dùng, ví dụ `car_rental_integration`):
 
 ```bash
-B=http://localhost:8080
-PASS='<mật khẩu>'
-TOKEN=$(curl -s -X POST $B/api/v1/auth/login -H "Content-Type: application/json" \
-  -d "{\"email\":\"superadmin@carrental.vn\",\"password\":\"$PASS\"}" \
-  | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).data.accessToken))")
+# 1. Sửa chữ tiếng Việt bị lỗi mã hóa trong dữ liệu seed V2 (chỉ sửa dữ liệu, không sửa file migration)
+docker exec -i postgres-car-rental psql -U postgres -d <tên DB> < scripts/test-data/fix-seed-utf8.sql
 
-ADMIN_ID=$(curl -s "$B/api/v1/super-admin/users?keyword=admin@rentcarhanoi.vn" -H "Authorization: Bearer $TOKEN" \
-  | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).data.content.find(u=>u.email==='admin@rentcarhanoi.vn').id))")
+# 2. Tạo nhà xe thứ hai (chủ là admin@rentcarhanoi.vn) và 3 tài khoản thử qua API
+SEED_PASSWORD='<mật khẩu chung>' node scripts/test-data/create-test-data.mjs
 
-curl -s -X POST $B/api/v1/tenants -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"name\":\"RentCar Test 2\",\"domain\":\"rentcar-test-2.vn\",\"adminUserIds\":[\"$ADMIN_ID\"],\"contactPhone\":\"0901112222\"}"
-
-curl -s -X POST $B/api/v1/auth/logout -H "Authorization: Bearer $TOKEN"
+# 3. Gắn nhà xe, chi nhánh cho tài khoản thử, thêm chi nhánh Thủ Đức cho nhà xe 2, khóa khoa@rentcarhanoi.vn
+docker exec -i postgres-car-rental psql -U postgres -d <tên DB> < scripts/test-data/test-memberships.sql
 ```
 
-Kết quả mong đợi: `POST /api/v1/tenants` trả `201`. Sau đó đăng nhập `admin@rentcarhanoi.vn` trả `user.tenantId = null` và `availableTenants` gồm `hanoi.carrental.local` và `rentcar-test-2.vn`, cả hai vai trò `TENANT_ADMIN`. Nhà xe thứ hai chưa có chi nhánh nên chọn nó sẽ vào thẳng trang chủ.
+Cả ba bước chạy lại được: lần sau bước 2 báo `409`/`400` (đã có) và bước 1, 3 không đổi gì.
 
-Chạy lại trên DB đã có nhà xe này sẽ nhận `409 TENANT_DOMAIN_ALREADY_EXISTS`, không sao.
+Kiểm tra nhanh: đăng nhập `admin@rentcarhanoi.vn` trả `user.tenantId = null` và `availableTenants` gồm "RentCar Hà Nội" và "RentCar Sài Gòn (thử nghiệm)".

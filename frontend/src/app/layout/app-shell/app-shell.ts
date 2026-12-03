@@ -6,6 +6,7 @@ import { filter } from 'rxjs';
 import { ROUTES } from '../../core/auth/auth-routing';
 import { AuthService } from '../../core/auth/auth.service';
 import { visibleNavItems } from '../../core/navigation/nav-items';
+import { NotificationService } from '../../core/notify/notification.service';
 import { ThemeService } from '../../core/theme/theme.service';
 import { Icon } from '../../shared/icon/icon';
 
@@ -26,6 +27,11 @@ export class AppShell {
 
   protected readonly routes = ROUTES;
   protected readonly theme = inject(ThemeService);
+  private readonly notifications = inject(NotificationService);
+
+  /** Tab khác đã đổi nhà xe, chi nhánh hoặc tài khoản: tab này bị chặn thao tác cho tới khi đồng bộ. */
+  readonly tabMismatch = this.notifications.tabMismatch;
+  readonly confirmReload = signal(false);
 
   readonly user = this.auth.user;
   readonly canChangeBranch = this.auth.canChangeBranch;
@@ -79,6 +85,26 @@ export class AppShell {
   goTo(url: string): void {
     this.closeAll();
     void this.router.navigateByUrl(url);
+  }
+
+  /** Tải lại trang để nhận ngữ cảnh mới từ cookie. Dữ liệu form chưa lưu sẽ mất, nên hỏi trước. */
+  reloadPage(): void {
+    if (!this.confirmReload()) {
+      this.confirmReload.set(true);
+      return;
+    }
+    this.reloadWindow();
+  }
+
+  /** Bỏ phiên của riêng tab này (không gọi logout để không thu hồi phiên tab khác đang dùng) rồi đăng nhập lại. */
+  loginAgain(): void {
+    this.auth.clearSession();
+    void this.router.navigateByUrl(ROUTES.login);
+  }
+
+  /** Tách riêng để test thay được. */
+  protected reloadWindow(): void {
+    window.location.reload();
   }
 
   logout(): void {

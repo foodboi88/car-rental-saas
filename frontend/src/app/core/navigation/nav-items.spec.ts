@@ -8,8 +8,18 @@ describe('visibleNavItems', () => {
     expect(visibleNavItems(null)).toEqual([]);
   });
 
-  it('should_show_only_overview_and_tenant_management_to_super_admin', () => {
-    expect(labels(userInfo({ roleCode: 'SUPER_ADMIN', permissions: null }))).toEqual(['Tổng quan', 'Nhà xe']);
+  it('should_show_overview_tenant_management_and_devices_to_super_admin', () => {
+    expect(labels(userInfo({ roleCode: 'SUPER_ADMIN', permissions: null }))).toEqual([
+      'Tổng quan',
+      'Nhà xe',
+      'Thiết bị đăng nhập',
+    ]);
+  });
+
+  it('should_link_devices_to_the_sessions_page_for_everyone', () => {
+    const item = visibleNavItems(userInfo({ permissions: null })).find((entry) => entry.label === 'Thiết bị đăng nhập');
+
+    expect(item?.path).toBe('/sessions');
   });
 
   it('should_link_tenant_management_to_the_tenants_page', () => {
@@ -26,16 +36,16 @@ describe('visibleNavItems', () => {
   it('should_show_only_items_matching_granted_permissions', () => {
     const user = userInfo({ permissions: ['vehicle:read', 'booking:read'] });
 
-    expect(labels(user)).toEqual(['Tổng quan', 'Xe', 'Khách hàng', 'Đơn thuê']);
+    expect(labels(user)).toEqual(['Tổng quan', 'Xe', 'Khách hàng', 'Đơn thuê', 'Thiết bị đăng nhập']);
   });
 
   it('should_show_admin_items_when_admin_permissions_are_granted', () => {
     const user = userInfo({ permissions: ['branch:manage', 'account:manage', 'report:view_revenue'] });
 
-    expect(labels(user)).toEqual(['Tổng quan', 'Chi nhánh', 'Người dùng', 'Báo cáo']);
+    expect(labels(user)).toEqual(['Tổng quan', 'Chi nhánh', 'Người dùng', 'Báo cáo', 'Thiết bị đăng nhập']);
   });
 
-  it('should_show_only_overview_when_permissions_are_null_for_a_tenant_user', () => {
-    expect(labels(userInfo({ permissions: null }))).toEqual(['Tổng quan']);
+  it('should_show_only_overview_and_devices_when_permissions_are_null_for_a_tenant_user', () => {
+    expect(labels(userInfo({ permissions: null }))).toEqual(['Tổng quan', 'Thiết bị đăng nhập']);
   });
 });

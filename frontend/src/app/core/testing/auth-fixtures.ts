@@ -1,4 +1,4 @@
-import { AuthPayload, TenantSummary, UserInfo } from '../models/auth.models';
+import { AuthPayload, TenantSummary, UserInfo, UserSession } from '../models/auth.models';
 
 export const TENANT_A: TenantSummary = {
   tenantId: 'tenant-a',
@@ -46,8 +46,21 @@ export function authPayload(overrides: Omit<Partial<AuthPayload>, 'user'> & { us
   };
 }
 
-export function success(data: AuthPayload) {
+export function success<T = AuthPayload>(data: T) {
   return { success: true, data, message: 'ok', timestamp: '2026-10-19T00:00:00' };
+}
+
+export function userSession(overrides: Partial<UserSession> = {}): UserSession {
+  return {
+    id: 'session-1',
+    deviceName: 'Chrome on Windows',
+    ipAddress: '10.0.0.1',
+    lastActiveAt: '2026-12-03T03:00:00Z',
+    createdAt: '2026-12-03T02:00:00Z',
+    expiresAt: '2026-12-10T02:00:00Z',
+    isCurrent: false,
+    ...overrides,
+  };
 }
 
 export function failure(code: string, message: string, data?: Record<string, string>) {

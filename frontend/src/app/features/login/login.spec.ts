@@ -2,9 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
-import { Login } from './login';
+import { Login, LOGOUT_REASON_MESSAGES } from './login';
 
 describe('Login', () => {
   let root: HTMLElement;
@@ -56,35 +56,64 @@ describe('Login', () => {
 
       expect(labels).toEqual([
         'Super Admin',
-        'Chủ nhà xe Hà Nội',
-        'Chủ nhà xe Sài Gòn',
-        'Chủ nhà xe (chưa có chi nhánh)',
-        'Nhân viên Hà Nội',
-        'Nhân viên Sài Gòn',
-        'Nhân viên (2 nhà xe)',
-        'Sale Hà Nội',
-        'Sale Sài Gòn',
+        'Chủ 2 nhà xe',
+        'Nhân viên',
+        'Cộng tác viên',
+        'Nhân viên 2 nhà xe',
         'Tài khoản bị khóa',
-        'Nhà xe bị khóa',
+        'Chưa có nhà xe',
       ]);
     });
 
-    it('should_fill_both_the_email_and_the_shared_seed_password', async () => {
+    it('should_fill_only_the_email_and_leave_the_password_to_the_user', async () => {
       demoButton('Super Admin').click();
       await settle();
 
       expect(emailInput().value).toBe('superadmin@carrental.vn');
-      expect(passwordInput().value).toBe('Hieudvt@123');
+      expect(passwordInput().value).toBe('');
     });
 
     it('should_replace_the_previous_email_when_another_account_is_chosen', async () => {
-      demoButton('Sale Hà Nội').click();
+      demoButton('Cộng tác viên').click();
       await settle();
-      demoButton('Tài khoản bị khóa').click();
+      demoButton('Nhân viên').click();
       await settle();
 
-      expect(emailInput().value).toBe('locked.user@rentcarhanoi.vn');
-      expect(passwordInput().value).toBe('Hieudvt@123');
+      expect(emailInput().value).toBe('staff@rentcarhanoi.vn');
     });
+  });
+});
+
+describe('Login reason notice', () => {
+  async function renderWithReason(reason: string | null): Promise<HTMLElement> {
+    TestBed.configureTestingModule({
+      imports: [Login],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap(reason ? { reason } : {}) } },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(Login);
+    await TestBed.inject(ApplicationRef).whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  const notice = (root: HTMLElement) => root.querySelector('.alert-info')?.textContent?.trim() ?? null;
+
+  it.each(Object.entries(LOGOUT_REASON_MESSAGES))('should_explain_the_%s_reason', async (reason, message) => {
+    expect(notice(await renderWithReason(reason))).toBe(message);
+  });
+
+  it('should_show_no_notice_without_a_reason', async () => {
+    expect(notice(await renderWithReason(null))).toBeNull();
+  });
+
+  it('should_ignore_an_unknown_reason', async () => {
+    expect(notice(await renderWithReason('whatever'))).toBeNull();
   });
 });

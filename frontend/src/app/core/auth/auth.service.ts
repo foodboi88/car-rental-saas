@@ -1,30 +1,37 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, catchError, finalize, map, of, shareReplay, tap, throwError } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
 
-import { ApiSuccess, AuthEvent, AuthPayload, AuthSession, SUPER_ADMIN_ROLE } from '../models/auth.models';
-import { toApiError } from './api-error';
+import { ApiSuccess } from '../models/api.models';
+import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext } from '../models/auth.models';
+import { NotificationService } from '../notify/notification.service';
 
 export const AUTH_API = '/api/v1/auth';
-const MAX_EVENTS = 30;
 
 /**
- * Giữ phiên đăng nhập. Access token chỉ nằm trong biến của service (bộ nhớ),
- * không ghi `localStorage`/`sessionStorage`. Refresh token nằm trong cookie HttpOnly
- * nên frontend không đọc được, chỉ gọi `refresh-token` để trình duyệt tự gửi kèm.
+ * Giữ phiên đăng nhập của tab. Access token chỉ nằm trong biến của service (bộ nhớ), không ghi
+ * `localStorage`/`sessionStorage`. Refresh token nằm trong cookie HttpOnly nên frontend không đọc được,
+ * chỉ gọi `refresh-token` để trình duyệt tự gửi kèm.
+ *
+ * Cookie refresh dùng chung giữa các tab, access token thì riêng từng tab. Vì vậy service giữ
+ * `tabContext` (người dùng, nhà xe, chi nhánh của tab này) và không để `refresh()` ghi đè nó:
+ * nếu tab khác đã đổi ngữ cảnh, kết quả refresh sẽ khác `tabContext` và bị từ chối.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
+  private readonly notifications = inject(NotificationService);
 
   private accessTokenValue: string | null = null;
-  private refreshInFlight$: Observable<AuthPayload> | null = null;
+  private refreshInFlight$: Observable<RefreshResult> | null = null;
+  /** Tăng mỗi khi tab tự đổi phiên (đăng nhập, chọn nhà xe, chọn chi nhánh, xóa phiên). */
+  private generation = 0;
 
   private readonly sessionState = signal<AuthSession | null>(null);
-  private readonly eventState = signal<AuthEvent[]>([]);
+  private readonly tabContextState = signal<TabContext | null>(null);
 
   readonly session = this.sessionState.asReadonly();
-  readonly events = this.eventState.asReadonly();
+  readonly tabContext = this.tabContextState.asReadonly();
   readonly user = computed(() => this.sessionState()?.user ?? null);
   readonly availableTenants = computed(() => this.sessionState()?.availableTenants ?? []);
   readonly isSuperAdmin = computed(() => this.user()?.roleCode === SUPER_ADMIN_ROLE);
@@ -35,26 +42,35 @@ export class AuthService {
     return this.accessTokenValue;
   }
 
+  /** Số hiệu phiên hiện tại, để biết phiên đã đổi trong lúc chờ một request. */
+  authGeneration(): number {
+    return this.generation;
+  }
+
   login(email: string, password: string): Observable<AuthPayload> {
-    return this.call('login', { email, password }, 'Đăng nhập');
+    return this.changeContext('login', { email, password });
   }
 
   selectTenant(tenantId: string): Observable<AuthPayload> {
-    return this.call('select-tenant', { tenantId }, 'Chọn nhà xe');
+    return this.changeContext('select-tenant', { tenantId });
   }
 
   switchBranch(activeBranchId: string): Observable<AuthPayload> {
-    return this.call('switch-branch', { activeBranchId }, 'Chọn chi nhánh');
+    return this.changeContext('switch-branch', { activeBranchId });
   }
 
   /**
-   * Cấp lại token từ cookie. Backend giữ nhà xe và chi nhánh đang chọn trong refresh token, nên
-   * người dùng ở lại đúng chỗ đang làm (chưa chọn nhà xe thì nhận lại danh sách nhà xe).
-   * Nhiều request cùng gọi sẽ dùng chung một lần gọi.
+   * Cấp lại access token từ cookie. Nhiều request cùng gọi dùng chung một lần gọi.
+   * - Tab chưa có ngữ cảnh (khởi động trang): nhận luôn ngữ cảnh trong token mới.
+   * - Ngữ cảnh khớp: dùng token mới.
+   * - Ngữ cảnh khác (`contextChanged`): giữ nguyên phiên của tab, để bộ chặn HTTP bật trạng thái lệch.
+   * - Tab đã tự đổi phiên trong lúc chờ (`discarded`): bỏ kết quả, không ghi đè token mới hơn.
    */
-  refresh(label = 'Làm mới token', logFailure = true): Observable<AuthPayload> {
+  refresh(): Observable<RefreshResult> {
     if (!this.refreshInFlight$) {
-      this.refreshInFlight$ = this.call('refresh-token', {}, label, logFailure).pipe(
+      const startedAt = this.generation;
+      this.refreshInFlight$ = this.http.post<ApiSuccess<AuthPayload>>(`${AUTH_API}/refresh-token`, {}).pipe(
+        map((response) => this.acceptRefresh(response.data, startedAt)),
         finalize(() => (this.refreshInFlight$ = null)),
         shareReplay({ bufferSize: 1, refCount: false }),
       );
@@ -62,10 +78,10 @@ export class AuthService {
     return this.refreshInFlight$;
   }
 
-  /** Khôi phục phiên khi tải lại trang. Không có cookie hợp lệ là chuyện bình thường (chưa đăng nhập), nên không ghi lỗi vào nhật ký. */
+  /** Khôi phục phiên khi tải lại trang. Chưa có cookie hợp lệ là chuyện bình thường, nên không báo lỗi. */
   restoreSession(): Observable<boolean> {
-    return this.refresh('Khôi phục phiên', false).pipe(
-      map(() => true),
+    return this.refresh().pipe(
+      map((result) => !result.contextChanged && !result.discarded),
       catchError(() => of(false)),
     );
   }
@@ -73,56 +89,70 @@ export class AuthService {
   /** Báo backend kết thúc phiên rồi xóa phiên cục bộ, kể cả khi gọi lỗi. */
   logout(): Observable<void> {
     return this.http.post(`${AUTH_API}/logout`, {}).pipe(
-      tap(() => this.log('Đăng xuất', 'Backend đã xóa cookie refresh token', true)),
-      catchError((error) => {
-        this.log('Đăng xuất', toApiError(error).message, false);
-        return of(null);
-      }),
+      catchError(() => of(null)),
       map(() => undefined),
       finalize(() => this.clearSession()),
     );
   }
 
   clearSession(): void {
+    this.generation++;
     this.accessTokenValue = null;
     this.sessionState.set(null);
+    this.tabContextState.set(null);
+    this.notifications.clearTabMismatch();
   }
 
-  private call(path: string, body: object, label: string, logFailure = true): Observable<AuthPayload> {
+  private changeContext(path: string, body: object): Observable<AuthPayload> {
     return this.http.post<ApiSuccess<AuthPayload>>(`${AUTH_API}/${path}`, body).pipe(
       map((response) => response.data),
       tap((payload) => {
+        this.generation++;
         this.apply(payload);
-        this.log(label, describe(payload), true);
-      }),
-      catchError((error) => {
-        if (logFailure) {
-          const apiError = toApiError(error);
-          this.log(label, `${apiError.status} ${apiError.code}: ${apiError.message}`, false);
-        }
-        return throwError(() => error);
+        this.tabContextState.set(contextOf(payload));
       }),
     );
   }
 
+  private acceptRefresh(payload: AuthPayload, startedAt: number): RefreshResult {
+    if (startedAt !== this.generation) {
+      return { payload, contextChanged: false, discarded: true };
+    }
+
+    const current = this.tabContextState();
+    if (!current) {
+      this.apply(payload);
+      this.tabContextState.set(contextOf(payload));
+      return { payload, contextChanged: false, discarded: false };
+    }
+
+    if (!sameContext(current, contextOf(payload))) {
+      return { payload, contextChanged: true, discarded: false };
+    }
+
+    this.apply(payload);
+    return { payload, contextChanged: false, discarded: false };
+  }
+
   private apply(payload: AuthPayload): void {
+    const previous = this.sessionState();
+    const sameUser = previous?.user.id === payload.user.id;
+    // Phản hồi không kèm danh sách nhà xe (ví dụ sau select-tenant): giữ danh sách cũ của cùng người dùng để còn "đổi nhà xe".
+    const keptTenants = sameUser ? (previous?.availableTenants ?? []) : [];
+
     this.accessTokenValue = payload.accessToken;
     this.sessionState.set({
       user: payload.user,
-      // Giữ danh sách nhà xe cũ nếu phản hồi này không kèm danh sách, để còn "đổi nhà xe".
-      availableTenants: payload.availableTenants?.length ? payload.availableTenants : this.availableTenants(),
+      availableTenants: payload.availableTenants?.length ? payload.availableTenants : keptTenants,
       expiresAt: Date.now() + payload.expiresIn * 1000,
     });
   }
-
-  private log(action: string, detail: string, ok: boolean): void {
-    this.eventState.update((events) => [{ at: Date.now(), action, detail, ok }, ...events].slice(0, MAX_EVENTS));
-  }
 }
 
-function describe(payload: AuthPayload): string {
-  const { user } = payload;
-  const tenant = user.tenantName ?? 'chưa chọn nhà xe';
-  const branch = user.activeBranchId ? 'đã chọn chi nhánh' : 'chưa chọn chi nhánh';
-  return `${user.roleCode}, ${tenant}, ${branch}`;
+function contextOf(payload: AuthPayload): TabContext {
+  return { userId: payload.user.id, tenantId: payload.user.tenantId, branchId: payload.user.activeBranchId };
+}
+
+function sameContext(a: TabContext, b: TabContext): boolean {
+  return a.userId === b.userId && a.tenantId === b.tenantId && a.branchId === b.branchId;
 }

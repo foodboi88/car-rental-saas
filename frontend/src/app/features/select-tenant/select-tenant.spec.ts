@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { AUTH_API, AuthService } from '../../core/auth/auth.service';
 import { TenantSummary } from '../../core/models/auth.models';
-import { authPayload, success, TENANT_A, TENANT_B } from '../../core/testing/auth-fixtures';
+import { authPayload, failure, success, TENANT_A, TENANT_B } from '../../core/testing/auth-fixtures';
 import { SelectTenant } from './select-tenant';
 
 describe('SelectTenant', () => {
@@ -52,5 +52,21 @@ describe('SelectTenant', () => {
     expect(root.querySelectorAll('.choice').length).toBe(0);
     expect(root.querySelector('.alert-info')?.textContent).toContain('đang tạm ngưng');
     expect(root.querySelector('.alert-info')?.textContent).not.toContain('chưa thuộc nhà xe nào');
+  });
+
+  it('should_stay_on_the_screen_and_disable_a_tenant_the_backend_refuses', async () => {
+    const root = await renderWith([TENANT_A, TENANT_B]);
+    const choices = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.choice'));
+
+    choices()[0].click();
+    http
+      .expectOne(`${AUTH_API}/select-tenant`)
+      .flush(failure('TENANT_ACCESS_DENIED', 'Nhà xe này hiện đang tạm ngưng hoạt động'), { status: 403, statusText: 'Forbidden' });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(root.querySelector('.alert-error')?.textContent).toContain('tạm ngưng hoạt động');
+    expect(choices()[0].disabled).toBe(true);
+    expect(choices()[0].textContent).toContain('Không vào được');
+    expect(choices()[1].disabled).toBe(false);
   });
 });
