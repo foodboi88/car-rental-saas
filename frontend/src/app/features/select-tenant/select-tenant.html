@@ -7,7 +7,7 @@
       <h1 class="card-title">Chọn nhà xe</h1>
       @if (tenants().length > 1) {
         <p class="card-sub">Xin chào {{ user()?.fullname }}. Bạn thuộc nhiều nhà xe, hãy chọn nơi muốn làm việc.</p>
-      } @else {
+      } @else if (tenants().length === 1) {
         <!-- Màn này chỉ hiện khi tài khoản có từ 2 nhà xe; danh sách chỉ giữ nhà xe đang hoạt động, nên chỉ còn 1 hoặc 0 là do các nhà xe kia tạm ngưng -->
         <p class="card-sub">Xin chào {{ user()?.fullname }}. Các nhà xe khác của bạn đang tạm ngưng hoạt động.</p>
       }
@@ -46,7 +46,7 @@
         }
       </ul>
     } @else {
-      <div class="alert alert-info" role="status">Không có nhà xe nào đang hoạt động để chọn (nhà xe của bạn đang tạm ngưng). Hãy liên hệ quản trị viên.</div>
+      <div class="alert alert-info" role="status">Chưa có danh sách nhà xe ở tab này. Đăng xuất rồi đăng nhập lại để chọn nhà xe; nếu vẫn không thấy, nhà xe của bạn có thể đang tạm ngưng.</div>
     }
 
     <button type="button" class="btn btn-ghost btn-block" (click)="logout()"><app-icon name="logout" />Đăng xuất</button>

@@ -3,10 +3,12 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
 
 import { ApiSuccess } from '../models/api.models';
-import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext } from '../models/auth.models';
+import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext, TenantSummary } from '../models/auth.models';
 import { NotificationService } from '../notify/notification.service';
 
 export const AUTH_API = '/api/v1/auth';
+/** Danh sách nhà xe của tab (không chứa token), để còn "Đổi nhà xe" sau khi tải lại trang. */
+export const TENANTS_STORAGE_KEY = 'car-rental.tenants';
 
 /**
  * Giữ phiên đăng nhập của tab. Access token chỉ nằm trong biến của service (bộ nhớ), không ghi
@@ -100,6 +102,7 @@ export class AuthService {
     this.accessTokenValue = null;
     this.sessionState.set(null);
     this.tabContextState.set(null);
+    forgetTenants();
     this.notifications.clearTabMismatch();
   }
 
@@ -108,6 +111,8 @@ export class AuthService {
       map((response) => response.data),
       tap((payload) => {
         this.generation++;
+        // Đăng nhập mới: danh sách của lần đăng nhập trước không còn giá trị.
+        if (path === 'login') forgetTenants();
         this.apply(payload);
         this.tabContextState.set(contextOf(payload));
       }),
@@ -138,14 +143,47 @@ export class AuthService {
     const previous = this.sessionState();
     const sameUser = previous?.user.id === payload.user.id;
     // Phản hồi không kèm danh sách nhà xe (ví dụ sau select-tenant): giữ danh sách cũ của cùng người dùng để còn "đổi nhà xe".
-    const keptTenants = sameUser ? (previous?.availableTenants ?? []) : [];
+    // `refresh-token` trả null khi đã chọn nhà xe, nên sau khi tải lại trang phải lấy từ bản lưu của tab.
+    const keptTenants = sameUser ? (previous?.availableTenants ?? []) : recallTenants(payload.user.id);
+    const tenants = payload.availableTenants?.length ? payload.availableTenants : keptTenants;
+    rememberTenants(payload.user.id, tenants);
 
     this.accessTokenValue = payload.accessToken;
     this.sessionState.set({
       user: payload.user,
-      availableTenants: payload.availableTenants?.length ? payload.availableTenants : keptTenants,
+      availableTenants: tenants,
       expiresAt: Date.now() + payload.expiresIn * 1000,
     });
+  }
+}
+
+// Trình duyệt có thể chặn `sessionStorage`; khi đó chỉ mất tiện ích đổi nhà xe sau khi tải lại.
+function rememberTenants(userId: string, tenants: TenantSummary[]): void {
+  try {
+    if (tenants.length) sessionStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify({ userId, tenants }));
+    else sessionStorage.removeItem(TENANTS_STORAGE_KEY);
+  } catch {
+    return;
+  }
+}
+
+function recallTenants(userId: string): TenantSummary[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(TENANTS_STORAGE_KEY) ?? 'null') as {
+      userId: string;
+      tenants: TenantSummary[];
+    } | null;
+    return saved?.userId === userId ? saved.tenants : [];
+  } catch {
+    return [];
+  }
+}
+
+function forgetTenants(): void {
+  try {
+    sessionStorage.removeItem(TENANTS_STORAGE_KEY);
+  } catch {
+    return;
   }
 }
 

@@ -1,5 +1,5 @@
 import { DatePipe, Location } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
 
@@ -33,6 +33,7 @@ type PendingAction =
 })
 export class TenantDetail {
   private readonly tenants = inject(TenantService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly tenantId = inject(ActivatedRoute).snapshot.paramMap.get('tenantId')!;
 
@@ -60,6 +61,8 @@ export class TenantDetail {
     this.pending.set(action);
     this.notice.set(null);
     this.errorMessage.set(null);
+    // Hộp xác nhận nằm đầu trang, còn nút bấm có thể ở cuối: cuộn tới để không bị khuất.
+    setTimeout(() => this.host.nativeElement.querySelector('.confirm')?.scrollIntoView?.({ block: 'nearest' }));
   }
 
   cancel(): void {

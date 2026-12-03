@@ -510,7 +510,15 @@ T12–T19 viết và chạy unit test được song song giai đoạn 2. Chạy 
 
 **Kết quả giai đoạn 3 (03/12/2026):** T12–T19 xong. `ng build` qua. `ng test --watch=false`: 21 file, **201/201 đạt** (bỏ 2 file test của `admin-email-check`; thêm `super-admin-user.service.spec.ts`, `user-picker.spec.ts`; viết lại spec của `TenantService`, form, chi tiết; thêm ca bỏ phản hồi cũ cho danh sách). Khác plan: (1) không tạo `tenant-v2.models.ts` chạy song song: cả giai đoạn làm trong một lượt nên viết lại thẳng `tenant.models.ts` và các màn, T19 gộp vào (xóa `admin-email-check*`, bỏ re-export `ApiSuccess`/`ApiFailure` khỏi `auth.models.ts`); (2) bỏ giới hạn 10 chủ mỗi lần tạo của FE cũ vì `CreateTenantRequestDTO` hiện không giới hạn; (3) ô chọn tài khoản chặn phím Enter để không gửi nhầm form nhà xe.
 
-**Kết quả T20:** _(ghi ở T20)_
+**Kết quả T20 (03/12/2026, Edge trên localhost:4200, tạm dừng theo yêu cầu người học):**
+- Đạt: 1, 2, 3, 5, 7, 8, 12, 13, 14, 15, 16, 17. Kịch bản 6: access token đặt 45 giây, mở danh sách sau khi hết hạn thấy `GET 401` → `refresh-token 200` → `GET 200`.
+- Đạt một phần: 9 (lệch chi nhánh và lệch nhà xe đều hiện dải cảnh báo, "Tải lại trang" hỏi xác nhận; mới thử bằng nút "Làm mới token", chưa thử đường token hết hạn trên request thật); 11 (đúng lý do `tenant-lost`, thử bằng nút "Làm mới token").
+- Chưa chạy: 4, 18 (responsive), 19.
+- Không thử được trên giao diện: 10, vì người dùng nhà xe chưa có màn nào gọi API theo nhà xe (chỉ kiểm bằng spec).
+- Phát hiện: sau khi tải lại trang, tài khoản 2 nhà xe mất mục "Đổi nhà xe" vì `refresh-token` trả `availableTenants = null` khi đã chọn nhà xe (giới hạn backend, đã ghi ở plan cũ 19/10). Vào thẳng `/select-tenant` lúc đó hiện câu "nhà xe của bạn đang tạm ngưng" là sai nghĩa, cần sửa FE.
+- **Đã sửa sau T20 (chưa chạy lại trên trình duyệt):** tab lưu danh sách nhà xe vào `sessionStorage` (không chứa token) và khôi phục sau khi tải lại, xóa khi đăng nhập mới hoặc xóa phiên; tab mở mới vẫn chưa có danh sách cho tới khi đăng nhập lại, nên màn chọn nhà xe đổi câu thông báo. Thêm: hộp xác nhận ở chi tiết nhà xe tự cuộn vào tầm nhìn; `.btn-sm` cao tối thiểu 44px (kịch bản 18). Còn chưa chạy: 4, 18, 19.
+- **Chạy nốt (Edge headless qua DevTools Protocol, 03/12):** 4 đạt. 18 đạt sau khi sửa `.link-back` (cao 23px → 44px): login, trang chủ, danh sách, tạo, chi tiết, ô chọn tài khoản, sửa, thiết bị, chọn nhà xe, chọn chi nhánh ở 360/390/768/1280px không cuộn ngang, không còn nút/ô thấp hơn 44px. Sửa "Đổi nhà xe" sau tải lại: đạt. 9 qua đường request thật: giả lập một phản hồi `AUTH_TOKEN_EXPIRED` cho `GET /sessions` sau khi đổi chi nhánh bằng cookie → gọi `refresh-token`, không gửi lại, hiện dải lệch. Không có lỗi JavaScript.
+- **19: lỗi backend tái hiện 5/5 lần** (R7): hai Super Admin cùng lúc gỡ hai chủ khác nhau đều nhận `200`, nhà xe còn **0 chủ**. Cần sửa ở backend.
 
 **Chạy thử trên Chrome (T20)**, backend `integration/2026-12` ở 8080, dữ liệu T03:
 

@@ -46,12 +46,12 @@ describe('SelectTenant', () => {
     expect(subtitle(root)).toContain('đang tạm ngưng');
   });
 
-  it('should_explain_that_the_tenants_are_suspended_when_none_is_left_to_choose_from', async () => {
+  it('should_ask_to_log_in_again_when_the_tab_has_no_tenant_list', async () => {
     const root = await renderWith([]);
 
     expect(root.querySelectorAll('.choice').length).toBe(0);
-    expect(root.querySelector('.alert-info')?.textContent).toContain('đang tạm ngưng');
-    expect(root.querySelector('.alert-info')?.textContent).not.toContain('chưa thuộc nhà xe nào');
+    expect(root.querySelector('.alert-info')?.textContent).toContain('đăng nhập lại');
+    expect(subtitle(root)).toBeUndefined();
   });
 
   it('should_stay_on_the_screen_and_disable_a_tenant_the_backend_refuses', async () => {

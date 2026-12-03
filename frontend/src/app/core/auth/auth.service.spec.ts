@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { RefreshResult, UserInfo } from '../models/auth.models';
 import { NotificationService } from '../notify/notification.service';
 import { authPayload, failure, success, TENANT_A, TENANT_B } from '../testing/auth-fixtures';
-import { AUTH_API, AuthService } from './auth.service';
+import { AUTH_API, AuthService, TENANTS_STORAGE_KEY } from './auth.service';
 
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
@@ -19,7 +19,10 @@ describe('AuthService', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    sessionStorage.clear();
+  });
 
   function loginAs(user: Partial<UserInfo>, accessToken = 'token-1'): void {
     auth.login('user@example.com', 'secret').subscribe();
@@ -105,6 +108,42 @@ describe('AuthService', () => {
         .flush(success(authPayload({ availableTenants: null, user: { id: 'user-2' } })));
 
       expect(auth.availableTenants()).toEqual([]);
+    });
+  });
+
+  describe('danh sách nhà xe sau khi tải lại trang', () => {
+    const saved = (userId: string) =>
+      sessionStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify({ userId, tenants: [TENANT_A, TENANT_B] }));
+
+    function restoreAs(userId: string): void {
+      auth.restoreSession().subscribe();
+      http
+        .expectOne(`${AUTH_API}/refresh-token`)
+        .flush(success(authPayload({ availableTenants: null, user: { id: userId, tenantId: 'tenant-a' } })));
+    }
+
+    it('should_restore_the_saved_list_of_the_same_user', () => {
+      saved('user-1');
+
+      restoreAs('user-1');
+
+      expect(auth.canChangeTenant()).toBe(true);
+    });
+
+    it('should_ignore_a_saved_list_of_another_user', () => {
+      saved('user-9');
+
+      restoreAs('user-1');
+
+      expect(auth.availableTenants()).toEqual([]);
+    });
+
+    it('should_forget_the_saved_list_when_the_session_is_cleared', () => {
+      saved('user-1');
+
+      auth.clearSession();
+
+      expect(sessionStorage.getItem(TENANTS_STORAGE_KEY)).toBeNull();
     });
   });
 
