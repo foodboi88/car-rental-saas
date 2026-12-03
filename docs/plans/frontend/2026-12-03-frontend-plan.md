@@ -1,9 +1,19 @@
 # Implementation Plan: Frontend Angular nối backend `integration/2026-12`
 
-> **Ngày:** 03/12/2026 · **Nhánh:** `integration/2026-12` (code FE thêm thẳng vào nhánh này để nhánh đủ cả BE và FE)
+> **Ngày:** 03/12/2026 · **Bản 2** (sửa theo review của Codex F19–F23, nhật ký 03/12 trong `docs/local/tenant-review-handoff.md`)
+> **Nhánh:** `integration/2026-12` (code FE thêm thẳng vào nhánh này để nhánh đủ cả BE và FE)
 > **Người làm:** AI dựng toàn bộ FE (quy tắc "không sinh code hoàn chỉnh" trong `CLAUDE.md` chỉ áp dụng cho backend). Người học review.
 > **Nguồn code cũ:** thư mục `frontend/` ở commit `e47aed8` (nhánh `feature/huynq7-wip-2026-11-20`), bản mới nhất của FE. Plan cũ: `docs/plans/frontend/2026-10-19-frontend-auth-plan.md` ở cùng commit.
 > **Chiến lược đã chốt:** cách A, dựng khung chạy được trước rồi làm từng luồng trọn vẹn: Nền → Auth → Nhà xe → (sau) Người dùng, Chi nhánh.
+
+**Thay đổi so với bản 1**
+| Review | Sửa ở |
+|---|---|
+| F19: ngữ cảnh tab đổi sau refresh, bản 1 vừa dừng gửi lại vừa chờ `409` | Chốt một luồng: FE so ngữ cảnh của tab (người dùng, nhà xe, chi nhánh) với kết quả refresh, lệch thì dừng gửi lại và bật trạng thái lệch. `409` từ backend là lưới an toàn. Mục 4.2, 5, T06, T09, E3, E16–E19 |
+| F20: refresh trả `403` khi mất quyền nhà xe/chi nhánh, không còn token để chọn lại | Refresh lỗi `403` thì yêu cầu đăng nhập lại kèm lý do; `403` từ request nghiệp vụ khi token còn dùng được mới đưa về màn chọn; lỗi ngay trên màn chọn thì ở lại màn đó. Mục 4.1, T07, T10, E15 |
+| F21: tạo tài khoản và lưu nhà xe là hai lần lưu riêng | Báo rõ đã tạo tài khoản, giữ người đã chọn khi lưu nhà xe lỗi, tìm kiếm có "Tải thêm" và bỏ phản hồi cũ. T14, T15, E21 |
+| F22: phụ thuộc và mốc build | Thêm task chuẩn bị dữ liệu thử ở giai đoạn 1; tách task lớn; model mới chạy song song model cũ để build luôn qua; T11 sau T09; tiêu chí T20 rõ hơn. Mục 6–8, 11 |
+| F23: gỡ chủ đồng thời và nâng STAFF/SALE thành chủ | FE chỉ hứa nút tắt khi còn 1 chủ, xử lý `409` và tải lại; ca hai người gỡ cùng lúc ghi thành rủi ro backend. Thêm cảnh báo đổi vai trò khi thêm chủ. T18, E11, E22, R7 |
 
 ---
 
@@ -17,7 +27,7 @@ FE cũ (Angular 21, viết 19–20/10/2026) chạy với backend `dynamic-rbac` 
 
 ## Mục tiêu
 - FE chạy được với backend `integration/2026-12` ở cổng 8080, qua proxy của `ng serve`.
-- Luồng auth đúng Hình 6: tự làm mới token, đăng xuất khi phiên bị thu hồi, đưa về màn chọn khi mất quyền nhà xe/chi nhánh, báo lệch tab.
+- Luồng auth đúng Hình 6, bổ sung các ca Hình 6 chưa vẽ (refresh lỗi `403`, lệch ngữ cảnh giữa các tab).
 - Super Admin quản lý nhà xe đủ 7 API, tìm và tạo tài khoản chủ ngay trên màn hình.
 - Người dùng xem và thu hồi thiết bị đăng nhập.
 
@@ -25,9 +35,10 @@ FE cũ (Angular 21, viết 19–20/10/2026) chạy với backend `dynamic-rbac` 
 Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 
 ## Non-Goals
-- Quản lý người dùng của nhà xe, quản lý chi nhánh (API có ở `giangdt-user`, `giangdt-branch` nhưng đang đổi): làm ở giai đoạn 4, plan riêng.
+- Quản lý người dùng của nhà xe, quản lý chi nhánh: giai đoạn 4, plan riêng (còn theo dõi F16, F18).
 - Xe, khách hàng, đơn thuê: backend chưa có API.
-- Modal đăng nhập lại tại chỗ (phương án 4 của biên bản họp 22/10): chờ Hiếu chốt, xem Rủi ro R1.
+- Modal đăng nhập lại tại chỗ (biên bản họp 22/10): chờ Hiếu chốt Q10, xem R1.
+- Sửa backend, kể cả ca gỡ chủ đồng thời (R7).
 - Build production và Nginx.
 - Sửa mã hóa sai ký tự trong dữ liệu seed V2 (nhóm đã chấp nhận).
 
@@ -44,6 +55,7 @@ Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 | Token | Access token chỉ trong bộ nhớ của `AuthService`. Không ghi `localStorage`/`sessionStorage`. Refresh token là cookie HttpOnly, FE không đọc |
 | Giao diện | Theo `docs/overviews/onboarding.md` mục 7: mobile-first, màu chính `#3B82F6`, nhấn `#F59E0B`, nền `#F8FAFC`, thẻ trắng bo 12px, lỗi `#EF4444`, tải dùng skeleton, danh sách rỗng có màn trống. Giữ hệ token màu và chế độ sáng/tối đã có trong `src/styles.css` |
 | Thư viện | Không thêm dependency mới |
+| Mốc build | `ng build` phải qua sau **mọi** task. Kiểu dữ liệu mới thêm song song kiểu cũ, kiểu cũ xóa ở task dọn dẹp cuối (T19) |
 | Backend để chạy thử | Nhánh `integration/2026-12`, DB `car_rental_integration`, biến môi trường `JWT_SECRET` (≥ 32 byte) |
 
 ---
@@ -52,7 +64,7 @@ Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 
 | Hạng mục | Quy ước |
 |---|---|
-| Cấu trúc | `core/` (auth, models, navigation, theme, testing), `layout/` (khung sau đăng nhập), `features/<màn>/`, `shared/` (icon, nút sáng/tối) |
+| Cấu trúc | `core/` (auth, models, navigation, notify, theme, testing), `layout/` (khung sau đăng nhập), `features/<màn>/`, `shared/` (icon, nút sáng/tối, toast) |
 | Tên | File kebab-case (`tenant-list.ts`), class không hậu tố (`TenantList`, `Login`), service có hậu tố (`TenantService`). Hằng đường dẫn API viết hoa (`TENANTS_API`, `AUTH_API`) |
 | DI | `inject()` trong thân class, service `@Injectable({ providedIn: 'root' })` |
 | Trạng thái | `signal`/`computed`; component chỉ đọc `asReadonly()` |
@@ -67,42 +79,46 @@ Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 
 # 4. Contracts
 
-## 4.1 Hợp đồng backend (đã đối chiếu code và gọi thử ngày 03/12)
+## 4.1 Hợp đồng backend (đã đối chiếu code `integration/2026-12` và gọi thử ngày 03/12)
 
-**Bọc chung:** thành công `{ success: true, data, message, timestamp }`; lỗi `{ success: false, error: { code, message }, data?, timestamp }`. Với `VALIDATION_ERROR`, `data` là `{ tênTrường: thôngBáo }` (đã gọi thử: `{"name":"Vui lòng nhập tên nhà xe","adminUserIds":"Vui lòng chọn ít nhất một chủ nhà xe"}`).
+**Bọc chung:** thành công `{ success: true, data, message?, timestamp }` (`ApiResponse.success(data)` không có `message`, ví dụ `GET /sessions`); lỗi `{ success: false, error: { code, message }, data?, timestamp }`. Với `VALIDATION_ERROR`, `data` là `{ tênTrường: thôngBáo }`.
 
 **Auth** (`/api/v1/auth`)
 
 | API | Body | `data` trả về |
 |---|---|---|
 | `POST /login` | `{ email, password }` | `AuthPayload` + cookie `refreshToken` |
-| `POST /refresh-token` | không, dùng cookie | `AuthPayload` + cookie mới. Không có cookie: `401 AUTH_UNAUTHORIZED` |
-| `POST /select-tenant` | `{ tenantId }` | `AuthPayload` |
+| `POST /refresh-token` | không, dùng cookie | `AuthPayload` + cookie mới |
+| `POST /select-tenant` | `{ tenantId }` | `AuthPayload` (`availableTenants` có thể `null`) |
 | `POST /switch-branch` | `{ activeBranchId }` | `AuthPayload` |
 | `POST /logout` | không | chuỗi, xóa cookie |
 | `GET /sessions` | không | `UserSession[]` |
 | `DELETE /sessions/{sessionId}` | không | `sessionId` |
 | `POST /sessions/revoke-others` | không | `{ revokedCount: number }` |
 
-`AuthPayload` giữ nguyên cấu trúc FE cũ: `accessToken`, `expiresIn` (giây), `user` (`id`, `email`, `fullname`, `phone`, `tenantId`, `tenantName`, `roleCode`, `permissions`, `activeBranchId`, `assignedBranches[]`), `availableTenants[]`. Gọi thử 03/12: tài khoản thuộc 1 nhà xe nhận `availableTenants` 1 phần tử ngay cả khi đã có `tenantId`.
+`AuthPayload`: `accessToken`, `expiresIn` (giây), `user` (`id`, `email`, `fullname`, `phone`, `tenantId`, `tenantName`, `roleCode`, `permissions`, `activeBranchId`, `assignedBranches[]`), `availableTenants[] | null`. `UserSession`: `id`, `deviceName`, `ipAddress`, `lastActiveAt`, `createdAt`, `expiresAt`, `isCurrent`.
 
-`UserSession`: `id`, `deviceName`, `ipAddress`, `lastActiveAt`, `createdAt`, `expiresAt`, `isCurrent`.
+**Phạm vi filter:** `login`, `refresh-token`, `logout` là public, filter bỏ qua. `select-tenant` và `/sessions/**` là request cấp người dùng, không kiểm tra `X-Tenant-Id`. Các request khác: filter so `X-Tenant-Id` với `tenant_id` trong token khi token có nhà xe, vai trò khác Super Admin và header có giá trị; khác nhau thì `409 TENANT_CONTEXT_MISMATCH`. `switch-branch` cũng bị kiểm tra.
 
-**Bảng mã lỗi auth FE phải xử lý** (Hình 6, khớp `ErrorCode.java`)
+**Mã lỗi auth theo nơi phát sinh** (Hình 6 cộng các ca đọc từ `JwtProvider`, `JwtAuthenticationEntryPoint`, `AuthServiceImpl`, `DatabaseSessionManagerImpl`)
 
-| HTTP | `error.code` | Hành động FE |
-|---|---|---|
-| 401 | `AUTH_TOKEN_EXPIRED` | Gọi `refresh-token` một lần rồi gửi lại request. Nếu chính request là `refresh-token` thì đăng xuất |
-| 401 | `AUTH_SESSION_REVOKED` | Xóa phiên, về `/login?reason=revoked`, không làm mới |
-| 401 | `AUTH_ACCOUNT_LOCKED` | Xóa phiên, về `/login?reason=locked` |
-| 401 | `AUTH_UNAUTHORIZED` | Request là `/login`: để màn đăng nhập hiện lỗi. Request khác: xóa phiên, về `/login?reason=expired` |
-| 403 | `TENANT_ACCESS_DENIED` | Thông báo + về `/select-tenant`, không đăng xuất |
-| 403 | `BRANCH_ACCESS_DENIED` | Thông báo + về `/select-branch`, không đăng xuất |
-| 403 | `AUTH_FORBIDDEN` | Ở lại trang, thông báo thiếu quyền |
-| 409 | `TENANT_CONTEXT_MISMATCH` | Hiện dải cảnh báo "tab này đang ở nhà xe khác", nút tải lại trang |
-| 400/404/409/500 khác | mã nghiệp vụ | Trả lỗi về component để hiện tại form hoặc thông báo |
-
-**Header `X-Tenant-Id`:** backend so với `tenant_id` trong token cho mọi request trừ `select-tenant` và `/sessions/**`, bỏ qua với Super Admin. Thiếu header thì không kiểm tra.
+| Nơi | HTTP · `error.code` | Khi nào | Hành động FE |
+|---|---|---|---|
+| Request nghiệp vụ | 401 `AUTH_TOKEN_EXPIRED` | Access token hết hạn | Refresh một lần, so ngữ cảnh, khớp thì gửi lại một lần |
+| Request nghiệp vụ | 401 `AUTH_UNAUTHORIZED` | Thiếu Bearer (EntryPoint), JWT sai định dạng hoặc sai chữ ký | Không refresh. Xóa phiên, về `/login?reason=expired` |
+| Request nghiệp vụ | 401 `AUTH_SESSION_REVOKED` | Phiên trong DB hết hạn hoặc bị thu hồi | Xóa phiên, về `/login?reason=revoked` |
+| Request nghiệp vụ | 401 `AUTH_ACCOUNT_LOCKED` | Tài khoản bị khóa | Xóa phiên, về `/login?reason=locked` |
+| Request nghiệp vụ | 403 `TENANT_ACCESS_DENIED` | Nhà xe bị khóa hoặc mất membership, token vẫn hợp lệ | Thông báo, về `/select-tenant`, giữ phiên |
+| Request nghiệp vụ | 403 `BRANCH_ACCESS_DENIED` | Chi nhánh bị khóa hoặc mất quyền, token vẫn hợp lệ | Thông báo, về `/select-branch`, giữ phiên |
+| Request nghiệp vụ | 403 `AUTH_FORBIDDEN` | Thiếu quyền | Ở lại trang, thông báo |
+| Request nghiệp vụ | 409 `TENANT_CONTEXT_MISMATCH` | Header lệch token (lưới an toàn, xem mục 5) | Bật trạng thái lệch tab |
+| `refresh-token` | 401 `AUTH_UNAUTHORIZED` | Thiếu cookie, cookie sai định dạng hoặc chữ ký, sai loại token | Khi đang dùng: xóa phiên, `/login?reason=expired`. Khi khởi động trang: vào `/login` bình thường, không thông báo |
+| `refresh-token` | 401 `AUTH_TOKEN_EXPIRED` | Refresh token hết hạn mà trình duyệt vẫn gửi | Như dòng trên |
+| `refresh-token` | 401 `AUTH_SESSION_REVOKED` / `AUTH_ACCOUNT_LOCKED` | Phiên bị thu hồi, tài khoản bị khóa | Xóa phiên, `/login?reason=revoked` / `locked` |
+| `refresh-token` | 403 `TENANT_ACCESS_DENIED` / `BRANCH_ACCESS_DENIED` | Nhà xe hoặc chi nhánh trong cookie mất quyền; không cấp token mới | Xóa phiên, `/login?reason=tenant-lost` / `branch-lost` (không đưa về màn chọn vì không còn token để gọi API chọn) |
+| `login` | 401 `AUTH_UNAUTHORIZED`, 401 `AUTH_ACCOUNT_LOCKED`, 403 `TENANT_ACCESS_DENIED` | Sai thông tin, bị khóa, chưa thuộc nhà xe nào | Hiện trên form đăng nhập |
+| `select-tenant`, `switch-branch` | 403 `TENANT_ACCESS_DENIED` / `BRANCH_ACCESS_DENIED` | Mục được chọn bị khóa hoặc mất quyền | Ở lại màn chọn, thông báo, cho chọn mục khác |
+| Mọi request khác | 400/404/409/500 mã nghiệp vụ | | Trả lỗi về component |
 
 **Nhà xe** (`/api/v1/tenants`, chỉ Super Admin)
 
@@ -116,61 +132,73 @@ Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 | `POST /{id}/admins` | `{ userId }` | `TenantDetail` |
 | `DELETE /{id}/admins/{userId}` | | `TenantDetail` |
 
+- Giới hạn trường (DTO): `name`, `domain`, `contactEmail` tối đa 255; `logoUrl` tối đa 500; `contactPhone` tối đa 20; `contactEmail` đúng định dạng email; `adminUserIds` ít nhất 1.
 - `Tenant`: `id`, `name`, `domain`, `logoUrl`, `contactEmail`, `contactPhone`, `planTier` (`FREE`…), `isActive`, `createdAt`, `updatedAt`. Không còn `settings`.
-- `TenantDetail`: `{ tenant: Tenant, tenantAdmins: TenantAdmin[] }`; `TenantAdmin`: `userId`, `fullName`, `email`, `isActive`.
+- `TenantDetail`: `{ tenant: Tenant, tenantAdmins: TenantAdmin[] }`; `TenantAdmin`: `userId`, `fullName` (chữ N hoa), `email`, `isActive`.
 - `PageResponse<T>`: `items`, `pageNumber`, `pageSize`, `totalElements`, `totalPages`, `isLast`.
-- Mã lỗi nghiệp vụ: `TENANT_DOMAIN_ALREADY_EXISTS` 409, `TENANT_ADMIN_NOT_FOUND` 404, `TENANT_ADMIN_INACTIVE` 400, `TENANT_ADMIN_IDS_DUPLICATED` 400, `TENANT_ADMIN_IS_SUPER_ADMIN` 400, `TENANT_ADMIN_ALREADY_ASSIGNED` 409, `TENANT_ADMIN_NOT_ASSIGNED` 404, `TENANT_LAST_ADMIN_CANNOT_BE_REMOVED` 409, `TENANT_NOT_FOUND` 404, `ERR_400` (page/size sai).
+- `keyword` của danh sách nhà xe: `%` và `_` hiện mang nghĩa ký tự đại diện trong `LIKE` (chưa escape, việc còn mở của backend).
+- `POST /{id}/admins` với người đang là `STAFF`/`SALE` của nhà xe: đổi vai trò người đó thành chủ (Q9), giữ ngày tham gia.
+- Mã lỗi nghiệp vụ: `TENANT_DOMAIN_ALREADY_EXISTS` 409, `DATA_INTEGRITY_CONFLICT` 409 (tranh chấp domain lúc lưu), `TENANT_ADMIN_NOT_FOUND` 404, `TENANT_ADMIN_INACTIVE` 400, `TENANT_ADMIN_IDS_DUPLICATED` 400, `TENANT_ADMIN_IS_SUPER_ADMIN` 400, `TENANT_ADMIN_ALREADY_ASSIGNED` 409, `TENANT_ADMIN_NOT_ASSIGNED` 404, `TENANT_LAST_ADMIN_CANNOT_BE_REMOVED` 409, `TENANT_NOT_FOUND` 404, `ERR_400` (page/size sai).
 
 **Tài khoản cho Super Admin** (`/api/v1/super-admin/users`)
 
 | API | Body / tham số | `data` |
 |---|---|---|
-| `GET` | `keyword?`, `page`, `size` (mặc định 10) | **`Page` của Spring** (`content`, `number`, `size`, `totalElements`, `totalPages`, `last`…), khác `PageResponse` |
-| `POST` | `{ email, password (6–50), fullname, phone? (^(0\|\+84)[0-9]{9}$), avatarUrl? }` | `SuperAdminUser` (HTTP 200). Email trùng: `400 ERR_400` |
+| `GET` | `keyword?`, `page`, `size` (mặc định 10) | **`Page` gốc của Spring** (`content`, `number`, `size`, `totalElements`, `totalPages`, `last`…). Đã loại tài khoản bị khóa và Super Admin; `keyword` đã escape `%`, `_` |
+| `POST` | `{ email, password (6–50), fullname, phone?, avatarUrl? }`; `phone` nếu có phải khớp `^(0\|\+84)[0-9]{9}$` | `SuperAdminUser` (HTTP 200). Email đã có: `400 ERR_400` (lỗi `ERR_400` duy nhất của API này; lỗi dạng dữ liệu là `VALIDATION_ERROR`) |
 
-`SuperAdminUser`: `id`, `email`, `fullname`, `phone`, `avatarUrl`, `createdAt`. Danh sách đã loại tài khoản bị khóa và Super Admin.
+`SuperAdminUser`: `id`, `email`, `fullname` (chữ n thường), `phone`, `avatarUrl`, `createdAt`. Tài khoản mới đang hoạt động, chưa thuộc nhà xe nào.
 
 ## 4.2 Hợp đồng phía FE
+
+### `TabContext` (`core/models/auth.models.ts`)
+`{ userId: string, tenantId: string | null, branchId: string | null }`: người dùng, nhà xe, chi nhánh mà **tab này** đang làm việc.
 
 ### `AuthService` (`core/auth/auth.service.ts`, sửa)
 | Thành phần | Mô tả |
 |---|---|
-| `session`, `user`, `availableTenants`, `isSuperAdmin`, `canChangeBranch`, `canChangeTenant` | Giữ như cũ |
-| `tabTenantId: Signal<string \| null>` | **Mới.** Nhà xe mà tab này đang làm. Đặt khi `login`, `selectTenant` và khi `restoreSession` lúc tab chưa có giá trị. **Không** ghi đè khi `refresh()` thường, để phát hiện tab khác đã đổi nhà xe |
-| `login`, `selectTenant`, `switchBranch`, `refresh`, `restoreSession`, `logout`, `clearSession`, `accessToken` | Giữ chữ ký. `clearSession()` xóa thêm `tabTenantId` |
+| `session`, `user`, `isSuperAdmin`, `canChangeBranch`, `canChangeTenant`, `accessToken` | Giữ như cũ |
+| `tabContext: Signal<TabContext \| null>` | **Mới.** Đặt từ payload khi `login`, `selectTenant`, `switchBranch`, và khi `restoreSession` lúc khởi động. `refresh()` **không** ghi đè |
+| `authGeneration: number` | **Mới.** Tăng mỗi lần `login`, `selectTenant`, `switchBranch`, `clearSession`. Một lần `refresh()` ghi nhớ số này lúc bắt đầu; khi kết quả về mà số đã khác thì bỏ kết quả (E16) |
+| `refresh()` | Trả `RefreshResult = { payload, contextChanged: boolean }`. `contextChanged = true` khi `payload.user.id`, `tenantId` hoặc `activeBranchId` khác `tabContext`. Chỉ khi không đổi mới cập nhật access token và phiên; đổi thì giữ phiên cũ, để interceptor bật trạng thái lệch |
+| `availableTenants` | Phản hồi có danh sách thì thay; `null` hoặc rỗng thì giữ danh sách cũ **của cùng người dùng**; đổi người dùng (login khác) thì xóa |
+| `restoreSession()` | Khởi động trang. Mọi lỗi refresh trả `false` và không bật thông báo |
+| `clearSession()` | Xóa token, phiên, `tabContext`, danh sách nhà xe, tắt trạng thái lệch |
 | `events`, `AuthEvent`, `log()` | **Bỏ** (nhật ký demo trên trang chủ) |
 
 ### `resolveAuthErrorAction` (`core/auth/auth-error-policy.ts`, mới, hàm thuần)
-- Vào: `(status: number, code: string, url: string)`.
-- Ra: một trong `'refresh-and-retry' | 'logout' | 'select-tenant' | 'select-branch' | 'forbidden-toast' | 'tab-mismatch' | 'pass-through'`, kèm `reason?: 'expired' | 'revoked' | 'locked'` cho `logout`.
-- Đúng bảng mã lỗi ở 4.1. Không gọi DI, test thuần.
+- Vào: `(status: number, code: string, source: 'request' | 'refresh' | 'login' | 'select')`. `source` do interceptor xác định theo URL (`/auth/refresh-token`, `/auth/login`, `/auth/select-tenant` hoặc `/auth/switch-branch`, còn lại `request`).
+- Ra: `{ kind, reason? }` với `kind` thuộc `'refresh-and-retry' | 'logout' | 'select-tenant' | 'select-branch' | 'forbidden-toast' | 'tab-mismatch' | 'pass-through'` và `reason` thuộc `'expired' | 'revoked' | 'locked' | 'tenant-lost' | 'branch-lost'` (chỉ với `logout`).
+- Đúng bảng "Mã lỗi auth theo nơi phát sinh" ở 4.1. `login` và `select` luôn `pass-through` (màn đó tự hiện lỗi).
 
 ### `authInterceptor` (`core/auth/auth.interceptor.ts`, viết lại)
-- Bỏ qua URL không bắt đầu bằng `/api/`.
-- Gắn `Authorization: Bearer` khi có token. Gắn `X-Tenant-Id: tabTenantId` khi không phải Super Admin và `tabTenantId` khác `null`.
-- Không làm mới khi request là `/auth/login` hoặc `/auth/refresh-token`.
-- Lỗi: gọi `resolveAuthErrorAction`, thực hiện hành động, rồi luôn ném lại lỗi gốc cho caller (trừ `refresh-and-retry` thành công thì trả kết quả request gửi lại).
-- Giữ hành vi cũ: sau khi làm mới mà nhà xe hoặc chi nhánh khác trước thì không gửi lại, đưa về `nextRouteFor`.
+1. Bỏ qua URL không bắt đầu bằng `/api/`.
+2. Đang ở trạng thái lệch tab: chặn request nghiệp vụ (trừ `/api/v1/auth/**`), trả lỗi cục bộ mã `TAB_CONTEXT_MISMATCH`, không gửi lên backend.
+3. Gắn `Authorization: Bearer` khi có token. Gắn `X-Tenant-Id: tabContext.tenantId` khi không phải Super Admin và giá trị khác `null`.
+4. Lỗi: gọi `resolveAuthErrorAction`.
+   - `refresh-and-retry`: gọi `auth.refresh()` một lần. Refresh lỗi thì xử lý lỗi đó như `source = 'refresh'`. `contextChanged` thì bật trạng thái lệch, không gửi lại. Ngược lại gửi lại **một lần**; lỗi của lần gửi lại đi qua bước 4 nhưng không refresh lần nữa.
+   - Các `kind` khác: thực hiện rồi ném lại lỗi gốc cho caller.
+5. Không refresh khi request là `login`, `refresh-token`, `logout`.
 
 ### `NotificationService` (`core/notify/notification.service.ts`, mới)
 - `toasts: Signal<Toast[]>`, `show(message, kind: 'info' | 'error' | 'success')`, `dismiss(id)`; tự tắt sau 5 giây.
-- `tabMismatch: Signal<boolean>`, `raiseTabMismatch()`.
-- Hiển thị bởi component `ToastHost` (`shared/toast-host/toast-host.ts`) đặt trong `app.ts`, và dải cảnh báo trong `AppShell`.
+- `tabMismatch: Signal<boolean>`, `raiseTabMismatch()`, `clearTabMismatch()`.
+- Hiển thị bởi `ToastHost` (`shared/toast-host/toast-host.ts`) trong `app.ts`, và dải cảnh báo trong `AppShell`.
 
 ### `SessionService` (`core/auth/session.service.ts`, mới)
 `list(): Observable<UserSession[]>`, `revoke(sessionId): Observable<string>`, `revokeOthers(): Observable<number>`.
 
-### `TenantService` (`features/tenants/tenant.service.ts`, viết lại)
-`list(query): Observable<PageResponse<Tenant>>`, `get(id): Observable<TenantDetail>`, `create(req): Observable<Tenant>`, `update(id, req): Observable<Tenant>`, `setActive(id, isActive): Observable<Tenant>`, `addAdmin(id, userId): Observable<TenantDetail>`, `removeAdmin(id, userId): Observable<TenantDetail>`.
+### `TenantService` (`features/tenants/tenant.service.ts`)
+Thêm hàm mới, giữ hàm cũ tới T19: `listPage(query): Observable<PageResponse<Tenant>>`, `getDetail(id): Observable<TenantDetail>`, `createTenant(req): Observable<Tenant>`, `updateProfile(id, req): Observable<Tenant>`, `setActive(id, isActive): Observable<Tenant>`, `addAdmin(id, userId): Observable<TenantDetail>`, `removeAdmin(id, userId): Observable<TenantDetail>`. T19 xóa `list`, `get`, `create`, `update`, `remove`, `admins`, `checkAdminEmail` cũ và đổi tên hàm mới bỏ tiền tố nếu trùng.
 
 ### `SuperAdminUserService` (`features/tenants/super-admin-user.service.ts`, mới)
-- `search(keyword, page, size): Observable<UserPage>` đổi `Page` của Spring thành `{ items, totalElements, pageNumber, totalPages }` để component không biết khác biệt.
-- `create(req: CreateUserRequest): Observable<SuperAdminUser>`.
+- `search(keyword, page, size): Observable<UserPage>`: đổi `Page` của Spring thành `{ items, totalElements, pageNumber, totalPages, isLast }`; `keyword` rỗng thì không gửi.
+- `create(req: CreateUserRequest): Observable<SuperAdminUser>`: bỏ `phone`, `avatarUrl` khỏi body khi trống.
 
 ### Model (`core/models/`)
-- `auth.models.ts`: bỏ `AuthEvent`; thêm `UserSession`, hằng `AUTH_ERROR_CODES`.
-- `api.models.ts` (mới): chuyển `ApiSuccess`, `ApiFailure` từ `auth.models.ts` sang, thêm `PageResponse<T>`.
-- `tenant.models.ts`: viết lại theo 4.1 (`Tenant`, `TenantAdmin`, `TenantDetail`, `TenantListQuery`, `CreateTenantRequest`, `UpdateTenantRequest`); bỏ `settings`, `AdminInput`, `AdminEmailCheckResult`, `AdminResult`, `CreateTenantResult`, `TenantPage`.
+- `api.models.ts` (mới): `ApiSuccess<T>` (`message?`), `ApiFailure`, `PageResponse<T>`. `auth.models.ts` re-export `ApiSuccess`, `ApiFailure` tới T19 để import cũ không vỡ.
+- `auth.models.ts`: thêm `TabContext`, `UserSession`, `RefreshResult`, `AUTH_ERROR_CODES`; bỏ `AuthEvent` (T05).
+- `tenant-v2.models.ts` (mới, T12): `Tenant`, `TenantAdmin`, `TenantDetail`, `TenantListQuery`, `CreateTenantRequest`, `UpdateTenantRequest` theo 4.1. T19 thay `tenant.models.ts` bằng nội dung này và xóa file `-v2`.
 - `user.models.ts` (mới): `SuperAdminUser`, `CreateUserRequest`, `UserPage`.
 
 ---
@@ -181,15 +209,20 @@ Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 Component ──gọi──> Feature service (TenantService, SuperAdminUserService, SessionService)
                          │ HttpClient
                          ▼
-                authInterceptor ── gắn Bearer + X-Tenant-Id
+                authInterceptor
+                  ├─ đang lệch tab? ──> chặn tại FE (TAB_CONTEXT_MISMATCH)
+                  └─ gắn Bearer + X-Tenant-Id(tabContext.tenantId)
                          │ lỗi
                          ▼
-         resolveAuthErrorAction(status, code, url)
-            ├─ refresh-and-retry ─> AuthService.refresh() ─> gửi lại request
-            ├─ logout ───────────> AuthService.clearSession() ─> /login?reason=…
-            ├─ select-tenant / select-branch ─> NotificationService.show + điều hướng
-            ├─ forbidden-toast ──> NotificationService.show
-            ├─ tab-mismatch ─────> NotificationService.raiseTabMismatch()
+         resolveAuthErrorAction(status, code, source)
+            ├─ refresh-and-retry ─> AuthService.refresh()
+            │       ├─ lỗi ───────────> xử lý như source = 'refresh'
+            │       ├─ contextChanged ─> NotificationService.raiseTabMismatch(), không gửi lại
+            │       └─ khớp ──────────> gửi lại một lần
+            ├─ logout ───────────> clearSession() ─> /login?reason=…
+            ├─ select-tenant / select-branch ─> thông báo + điều hướng (token còn dùng được)
+            ├─ forbidden-toast ──> thông báo
+            ├─ tab-mismatch ─────> raiseTabMismatch()
             └─ pass-through ─────> component tự hiện lỗi (toApiError)
                          ▼
                  proxy ng serve ─> backend :8080
@@ -198,198 +231,225 @@ Component ──gọi──> Feature service (TenantService, SuperAdminUserServi
 **Quyết định**
 | Quyết định | Lý do |
 |---|---|
-| Tách bảng mã lỗi thành hàm thuần `resolveAuthErrorAction` | Bảng 9 dòng dễ sai; hàm thuần test được từng dòng mà không dựng interceptor |
-| `tabTenantId` không đổi theo `refresh()` | Cookie refresh dùng chung giữa các tab. Nếu tab A đổi nhà xe, tab B làm mới sẽ nhận token nhà xe mới; giữ `tabTenantId` cũ thì backend trả `409` và tab B biết mình lệch, thay vì âm thầm ghi vào nhà xe khác |
-| Bọc `Page` của Spring trong `SuperAdminUserService` | API `super-admin/users` trả cấu trúc khác `PageResponse`; giữ khác biệt ở một chỗ, và báo giangdt (R4) |
-| Chọn chủ bằng ô tìm kiếm tài khoản, tạo tài khoản ngay trong form | Backend nhận `userId`; Super Admin cần tìm người có sẵn hoặc tạo mới mà không rời màn tạo nhà xe |
-| Bỏ nhật ký auth trên trang chủ | Chỉ để demo lúc 10/2026, thêm code phải bảo trì |
+| Tách bảng mã lỗi thành hàm thuần `resolveAuthErrorAction` theo `source` | Cùng một mã có ý nghĩa khác nhau tùy nơi phát sinh (ví dụ `403 TENANT_ACCESS_DENIED` từ request nghiệp vụ so với từ refresh). Hàm thuần test từng dòng được |
+| Phát hiện lệch ngữ cảnh tại FE, `409` chỉ là lưới an toàn | Cookie refresh dùng chung giữa các tab, access token riêng từng tab. Tab B vẫn dùng token cũ hợp lệ của nhà xe A cho tới khi refresh; refresh trả token theo cookie mới (nhà xe B, chi nhánh khác, hoặc người dùng khác). So với `tabContext` ngay lúc đó thì dừng được trước khi request nào chạy bằng ngữ cảnh sai, kể cả đổi chi nhánh hay đổi người dùng mà header `X-Tenant-Id` không bắt được |
+| Trạng thái lệch chặn request nghiệp vụ, cho "Tải lại trang" hoặc "Chọn nhà xe" | Người dùng chủ động đồng bộ. Nút tải lại nhắc rằng dữ liệu form chưa lưu sẽ mất |
+| Refresh lỗi `403` thì đăng nhập lại | Refresh không cấp token khi nhà xe/chi nhánh trong cookie mất quyền, mà API chọn nhà xe/chi nhánh cần Bearer hợp lệ; đưa về màn chọn sẽ thành vòng lặp chọn → refresh → `403` |
+| `authGeneration` cho refresh | Kết quả refresh về muộn sau khi tab vừa đổi nhà xe không được ghi đè token mới |
+| Bọc `Page` của Spring trong `SuperAdminUserService` | API `super-admin/users` khác `PageResponse`; giữ khác biệt ở một chỗ (R4) |
+| Chọn chủ bằng ô tìm kiếm tài khoản, tạo tài khoản ngay trong ô đó | Backend nhận `userId`; Super Admin không phải rời màn tạo nhà xe |
+| Kiểu dữ liệu mới song song kiểu cũ tới T19 | Build qua sau mọi task, review từng task được |
 
 ---
 
 # 6. Artifact Registry
 
-| File (dưới `frontend/src/app/` trừ khi ghi khác) | Loại | Task | Hợp đồng |
-|---|---|---|---|
-| `frontend/` (toàn bộ, từ `e47aed8`) | tạo | T01 | |
-| `frontend/README.md` | sửa | T02 | |
-| `core/models/api.models.ts` | tạo | T03 | 4.2 Model |
-| `core/models/auth.models.ts` | sửa | T03 | 4.2 Model |
-| `core/auth/api-error.ts` | sửa (import) | T03 | |
-| `core/testing/auth-fixtures.ts` | sửa | T03 | |
-| `core/auth/auth.service.ts` + spec | sửa | T04 | `AuthService` |
-| `features/home/home.ts`, `.html`, `.css`, spec | sửa | T04 | |
-| `core/auth/auth-error-policy.ts` + spec | tạo | T05 | `resolveAuthErrorAction` |
-| `core/notify/notification.service.ts` + spec | tạo | T06 | `NotificationService` |
-| `shared/toast-host/toast-host.ts` | tạo | T06 | |
-| `app.ts` | sửa | T06 | |
-| `layout/app-shell/app-shell.ts`, `.html`, `.css` | sửa | T06 | dải lệch tab |
-| `core/auth/auth.interceptor.ts` + spec | sửa | T07 | `authInterceptor` |
-| `features/login/login.ts`, `.html`, spec | sửa | T08 | lý do `revoked`, `locked`, `expired` |
-| `core/auth/session.service.ts` + spec | tạo | T09 | `SessionService` |
-| `features/sessions/sessions.ts`, `.html`, `.css`, spec | tạo | T09 | |
-| `app.routes.ts`, `core/navigation/nav-items.ts` + spec | sửa | T09, T13 | |
-| `core/models/tenant.models.ts`, `core/models/user.models.ts` | sửa / tạo | T10 | 4.2 Model |
-| `core/testing/tenant-fixtures.ts` | sửa | T10 | |
-| `features/tenants/tenant.service.ts` + spec | sửa | T11 | `TenantService` |
-| `features/tenants/super-admin-user.service.ts` + spec | tạo | T11 | `SuperAdminUserService` |
-| `features/tenants/tenant-list/*` | sửa | T12 | |
-| `features/tenants/user-picker/user-picker.ts`, `.html`, `.css`, spec | tạo | T13 | |
-| `features/tenants/tenant-form/*`, `features/tenants/tenant-validators.ts` + spec | sửa | T14 | |
-| `features/tenants/tenant-detail/*` | sửa | T15 | |
-| `features/tenants/admin-email-check.ts` + spec, `features/tenants/admin-email-check-note/` | xóa | T15 | |
-| `docs/plans/frontend/2026-12-03-frontend-plan.md` (mục 11 kết quả) | sửa | T16 | |
+| File (dưới `frontend/src/app/` trừ khi ghi khác) | Loại | Task |
+|---|---|---|
+| `frontend/` (toàn bộ, từ `e47aed8`) | tạo | T01 |
+| `frontend/README.md` | sửa | T02, T03 |
+| `core/models/api.models.ts` | tạo | T04 |
+| `core/models/auth.models.ts` | sửa | T04, T05 |
+| `core/auth/api-error.ts`, `core/testing/auth-fixtures.ts` | sửa | T04 |
+| `features/home/*` | sửa | T05 |
+| `core/auth/auth.service.ts` + spec | sửa | T05, T06 |
+| `core/auth/auth-error-policy.ts` + spec | tạo | T07 |
+| `core/notify/notification.service.ts` + spec, `shared/toast-host/toast-host.ts` | tạo | T08 |
+| `app.ts`, `layout/app-shell/*` | sửa | T08 |
+| `core/auth/auth.interceptor.ts` + spec | sửa | T09 |
+| `features/login/*`, `features/select-tenant/*`, `features/select-branch/*` | sửa | T10 |
+| `core/auth/session.service.ts` + spec, `features/sessions/*` | tạo | T11 |
+| `app.routes.ts`, `core/navigation/nav-items.ts` + spec | sửa | T11 |
+| `core/models/tenant-v2.models.ts`, `core/models/user.models.ts`, `core/testing/tenant-fixtures.ts` | tạo / sửa | T12 |
+| `features/tenants/tenant.service.ts` + spec, `features/tenants/super-admin-user.service.ts` + spec | sửa / tạo | T12 |
+| `features/tenants/tenant-list/*` | sửa | T13 |
+| `features/tenants/user-picker/*` | tạo | T14, T15 |
+| `features/tenants/tenant-form/*`, `features/tenants/tenant-validators.ts` + spec | sửa | T16 |
+| `features/tenants/tenant-detail/*` | sửa | T17, T18 |
+| `features/tenants/admin-email-check.ts` + spec, `features/tenants/admin-email-check-note/`, `core/models/tenant.models.ts`, `core/models/tenant-v2.models.ts` | xóa / thay | T19 |
+| `docs/plans/frontend/2026-12-03-frontend-plan.md` (mục 11) | sửa | T01, T20 |
 
 ---
 
 # 7. Task Graph
 
-**Chiến lược:** cách A (người học chọn 03/12). Các cách không chọn: B (hợp đồng trước, giao diện sau: thấy kết quả muộn), C (nhà xe trước: chạy trên interceptor thiếu), D (thử auth riêng trước: giống A nhưng giai đoạn đầu có thể bỏ).
+**Chiến lược:** cách A (người học chọn 03/12). Các cách không chọn: B (hợp đồng trước, giao diện sau), C (nhà xe trước), D (thử auth riêng trước).
 
 | Giai đoạn | Task | Phụ thuộc | Xem được sau giai đoạn |
 |---|---|---|---|
-| 1. Nền | T01 Chép FE cũ, chạy build và test gốc | | Super Admin đăng nhập, vào khung ứng dụng (màn nhà xe còn lỗi API là đúng) |
+| 1. Nền | T01 Chép FE cũ, lấy mốc build/test | | Super Admin đăng nhập, vào khung ứng dụng; có sẵn tài khoản thuộc 2 nhà xe |
 | | T02 README cách chạy | T01 | |
-| 2. Auth | T03 Model chung và auth | T01 | Đủ 3 kiểu tài khoản đăng nhập; hết hạn token tự làm mới; bị thu hồi phiên về `/login`; lệch tab có cảnh báo; trang thiết bị đăng nhập |
-| | T04 `AuthService` + trang chủ | T03 | |
-| | T05 `resolveAuthErrorAction` | T03 | |
-| | T06 Thông báo và dải lệch tab | T01 | |
-| | T07 Interceptor mới | T04, T05, T06 | |
-| | T08 Màn đăng nhập hiện lý do | T07 | |
-| | T09 Trang thiết bị đăng nhập | T04, T06 | |
-| 3. Nhà xe | T10 Model nhà xe và tài khoản | T03 | Danh sách, chi tiết, tạo, sửa, khóa/mở, thêm/gỡ chủ, tạo tài khoản chủ mới |
-| | T11 `TenantService`, `SuperAdminUserService` | T10 | |
-| | T12 Danh sách | T11 | |
-| | T13 Ô chọn tài khoản | T11 | |
-| | T14 Form tạo/sửa | T13 | |
-| | T15 Chi tiết, thêm/gỡ chủ, xóa file cũ | T13 | |
-| | T16 Chạy thử toàn bộ trên Chrome, ghi kết quả | T08, T09, T12, T14, T15 | |
-| 4. Sau | Người dùng, chi nhánh | T16 + nhánh đồng đội ổn định | Plan riêng |
+| | T03 Chuẩn bị dữ liệu thử | T01 | |
+| 2. Auth | T04 Model chung và auth | T01 | Đủ các kiểu tài khoản đăng nhập; hết hạn token tự làm mới; phiên bị thu hồi, tài khoản bị khóa, mất quyền nhà xe về `/login` kèm lý do; hai tab lệch ngữ cảnh bị chặn và có cảnh báo; trang thiết bị đăng nhập |
+| | T05 Bỏ nhật ký auth | T04 | |
+| | T06 `AuthService`: ngữ cảnh tab, refresh | T05 | |
+| | T07 `resolveAuthErrorAction` | T04 | |
+| | T08 Thông báo và dải lệch tab | T01 | |
+| | T09 Interceptor mới | T06, T07, T08 | |
+| | T10 Màn đăng nhập và màn chọn | T09 | |
+| | T11 Trang thiết bị đăng nhập | T09 | |
+| 3. Nhà xe | T12 Model và service mới (song song cũ) | T04 | Danh sách, chi tiết, tạo, sửa, khóa/mở, thêm/gỡ chủ, tìm và tạo tài khoản chủ |
+| | T13 Danh sách | T12 | |
+| | T14 Ô chọn tài khoản: tìm và chọn | T12 | |
+| | T15 Ô chọn tài khoản: tạo tài khoản | T14 | |
+| | T16 Form tạo/sửa | T15 | |
+| | T17 Chi tiết và khóa/mở | T12 | |
+| | T18 Thêm/gỡ chủ | T15, T17 | |
+| | T19 Dọn code cũ | T13, T16, T18 | |
+| | T20 Chạy thử toàn bộ, ghi kết quả | T10, T11, T19 | |
+| 4. Sau | Người dùng, chi nhánh | T20 + nhánh đồng đội ổn định | Plan riêng |
 
 ```
 T01 ─┬─ T02
-     ├─ T03 ─┬─ T04 ─┬────────────── T07 ─ T08 ─┐
-     │       ├─ T05 ─┘                           │
-     │       └─ T10 ─ T11 ─┬─ T12 ───────────────┤
-     │                     └─ T13 ─┬─ T14 ───────┤
-     │                             └─ T15 ───────┼─ T16
-     └─ T06 ─┬─ (T07)                            │
-             └─ T09 (cần T04) ───────────────────┘
+     ├─ T03 ······························ (dữ liệu cho T20)
+     ├─ T04 ─┬─ T05 ─ T06 ─┐
+     │       ├─ T07 ───────┼─ T09 ─┬─ T10 ─┐
+     ├─ T08 ───────────────┘       └─ T11 ─┤
+     │                                     │
+     └─ (T04) ─ T12 ─┬─ T13 ───────────────┤
+                     ├─ T14 ─ T15 ─┬─ T16 ─┼─ T19 ─ T20
+                     └─ T17 ───────┴─ T18 ─┘
 ```
-T05 và T06 chạy song song với T04. T10–T11 có thể làm song song với giai đoạn 2 vì không phụ thuộc interceptor, nhưng T12–T15 chỉ chạy thử sau T07.
+T12–T19 viết và chạy unit test được song song giai đoạn 2. Chạy thử với backend thật cho T13–T18 chỉ làm sau T09 (interceptor mới), gộp ở T20.
 
 ---
 
 # 8. Task Specifications
 
 ## T01: Chép FE cũ và lấy mốc build/test (giai đoạn 1)
-- **Input:** commit `e47aed8`. **Output:** thư mục `frontend/` cho mọi task sau.
-- **Files:** tạo `frontend/**` bằng `git checkout e47aed8 -- frontend`. Không chép `dist/`, `node_modules/` (đã có trong `frontend/.gitignore`).
-- **Việc làm:** `npm ci`, `npx ng build`, `npx ng test --watch=false`. Ghi số test đạt/lỗi làm mốc vào mục 11.
-- **Acceptance:** `ng build` thành công; `ng test` chạy hết (test lỗi do API cũ được phép, ghi danh sách); `git status` chỉ có file trong `frontend/`.
+- **Files:** tạo `frontend/**` bằng `git checkout e47aed8 -- frontend` (`dist/`, `node_modules/` đã nằm trong `frontend/.gitignore`).
+- **Việc làm:** `npm ci`, `npx ng build`, `npx ng test --watch=false`. Ghi số test đạt/lỗi và tên test lỗi vào mục 11 làm mốc.
+- **Acceptance:** `ng build` thành công; danh sách test lỗi gốc được ghi; `git status` chỉ có file trong `frontend/`.
 
 ## T02: README cách chạy (giai đoạn 1)
 - **Files:** sửa `frontend/README.md`.
-- **Nội dung:** backend nhánh `integration/2026-12` ở 8080 với `JWT_SECRET` và DB riêng; `npm ci`, `npm start`, mở `http://localhost:4200` bằng Chrome; tài khoản thử (`superadmin@carrental.vn`, `admin@`, `staff@`, `sale@rentcarhanoi.vn`, mật khẩu seed); `npm test`.
-- **Acceptance:** làm theo README trên máy sạch chạy được tới màn đăng nhập.
+- **Nội dung:** backend nhánh `integration/2026-12` ở 8080 với `JWT_SECRET` và DB riêng; `npm ci`, `npm start`, mở `http://localhost:4200` bằng Chrome; `npm test`; tài khoản thử ở T03.
+- **Acceptance:** làm theo README trên máy sạch tới được màn đăng nhập.
 
-## T03: Model chung và auth (giai đoạn 2)
+## T03: Chuẩn bị dữ liệu thử (giai đoạn 1)
+- **Files:** sửa `frontend/README.md` (mục "Dữ liệu thử").
+- **Việc làm:** dùng API backend (curl, đăng nhập Super Admin) tạo nhà xe thứ hai `rentcar-test-2.vn` với `admin@rentcarhanoi.vn` làm chủ, để tài khoản này thuộc 2 nhà xe (cho E3, E17–E19). Ghi lại các lệnh và kết quả.
+- **Acceptance:** đăng nhập `admin@rentcarhanoi.vn` trả `availableTenants` 2 phần tử và chưa có `tenantId`.
+
+## T04: Model chung và auth (giai đoạn 2)
 - **Files:** tạo `core/models/api.models.ts`; sửa `core/models/auth.models.ts`, `core/auth/api-error.ts`, `core/testing/auth-fixtures.ts`.
-- **Việc làm:** chuyển `ApiSuccess`, `ApiFailure` sang `api.models.ts`, thêm `PageResponse<T>`; thêm `UserSession`, `AUTH_ERROR_CODES` (8 mã của bảng 4.1); bỏ `AuthEvent`. Fixture thêm `sessionFixture()`.
-- **Acceptance:** `ng build` qua; `toApiError` với body `VALIDATION_ERROR` mẫu ở 4.1 trả `fields.name = 'Vui lòng nhập tên nhà xe'`.
+- **Việc làm:** theo 4.2 "Model"; `ApiSuccess.message` thành tùy chọn; thêm `TabContext`, `UserSession`, `RefreshResult`, `AUTH_ERROR_CODES`; fixture thêm `sessionFixture()`, `payloadFor(user, tenant, branch)`.
+- **Acceptance:** `ng build` qua; `toApiError` với body `VALIDATION_ERROR` mẫu ở 4.1 trả `fields.name = 'Vui lòng nhập tên nhà xe'`; body không có `message` vẫn parse được (E14).
 
-## T04: `AuthService` và trang chủ (giai đoạn 2)
-- **Files:** sửa `core/auth/auth.service.ts` + spec; `features/home/*`.
-- **Việc làm:** thêm `tabTenantId` theo 4.2; bỏ `events`/`log`; trang chủ bỏ khối nhật ký, giữ thông tin phiên.
+## T05: Bỏ nhật ký auth (giai đoạn 2)
+- **Files:** sửa `features/home/*`, `core/auth/auth.service.ts` + spec, `core/models/auth.models.ts`.
+- **Việc làm:** trang chủ bỏ khối "Nhật ký các lần gọi auth", giữ thông tin phiên; sau đó bỏ `events`, `log()`, `AuthEvent`.
+- **Acceptance:** `ng build` qua; spec trang chủ không còn tham chiếu nhật ký.
+
+## T06: `AuthService`: ngữ cảnh tab và refresh (giai đoạn 2)
+- **Files:** sửa `core/auth/auth.service.ts` + spec.
 - **Acceptance (spec):**
-  - `login()` với payload có `tenantId = A` → `tabTenantId() === A`.
-  - `selectTenant(B)` → `tabTenantId() === B`.
-  - `refresh()` trả `tenantId = B` khi `tabTenantId() === A` → vẫn `A` (E3).
-  - `restoreSession()` khi `tabTenantId() === null`, payload `tenantId = A` → `A`.
-  - `clearSession()` → `tabTenantId() === null`.
+  - `login()` payload (u1, A, null) → `tabContext() = { userId: u1, tenantId: A, branchId: null }`.
+  - `switchBranch(b1)` → `branchId = b1`.
+  - `refresh()` trả (u1, A, null) khi tab đang (u1, A, null) → `contextChanged = false`, token mới được dùng.
+  - `refresh()` trả (u1, B, null) khi tab đang (u1, A, null) → `contextChanged = true`, token và `tabContext` giữ cũ (E3).
+  - Chỉ đổi chi nhánh, hoặc đổi người dùng → `contextChanged = true` (E17, E18).
+  - Tab đang `tenantId = null` (màn chọn nhà xe) và refresh trả `tenantId = A` → `contextChanged = true` (E19).
+  - Refresh bắt đầu, rồi `selectTenant(B)` xong trước, kết quả refresh về sau → bị bỏ, `tabContext.tenantId = B` (E16).
+  - `selectTenant()` trả `availableTenants = null` → giữ danh sách cũ; `login()` người dùng khác → danh sách cũ bị xóa.
+  - `restoreSession()` khi refresh lỗi `401` → trả `false`, `NotificationService` không có toast (E20).
+  - `clearSession()` → `tabContext() = null`, `tabMismatch() = false`.
 
-## T05: `resolveAuthErrorAction` (giai đoạn 2)
+## T07: `resolveAuthErrorAction` (giai đoạn 2)
 - **Files:** tạo `core/auth/auth-error-policy.ts` + spec.
 - **Acceptance (mỗi dòng một test):**
-  - `(401, 'AUTH_TOKEN_EXPIRED', '/api/v1/tenants')` → `refresh-and-retry`.
-  - `(401, 'AUTH_TOKEN_EXPIRED', '/api/v1/auth/refresh-token')` → `logout`, `expired`.
-  - `(401, 'AUTH_SESSION_REVOKED', any)` → `logout`, `revoked`.
-  - `(401, 'AUTH_ACCOUNT_LOCKED', any)` → `logout`, `locked`.
-  - `(401, 'AUTH_UNAUTHORIZED', '/api/v1/auth/login')` → `pass-through`.
-  - `(401, 'AUTH_UNAUTHORIZED', '/api/v1/tenants')` → `logout`, `expired`.
-  - `(403, 'TENANT_ACCESS_DENIED', any)` → `select-tenant`.
-  - `(403, 'BRANCH_ACCESS_DENIED', any)` → `select-branch`.
-  - `(403, 'AUTH_FORBIDDEN', any)` → `forbidden-toast`.
-  - `(409, 'TENANT_CONTEXT_MISMATCH', any)` → `tab-mismatch`.
-  - `(409, 'TENANT_DOMAIN_ALREADY_EXISTS', any)` → `pass-through`.
-  - `(0, 'NETWORK', any)` → `pass-through`.
+  - `(401, AUTH_TOKEN_EXPIRED, request)` → `refresh-and-retry`.
+  - `(401, AUTH_UNAUTHORIZED, request)` → `logout/expired`.
+  - `(401, AUTH_SESSION_REVOKED, request)` → `logout/revoked`; `(401, AUTH_ACCOUNT_LOCKED, request)` → `logout/locked`.
+  - `(403, TENANT_ACCESS_DENIED, request)` → `select-tenant`; `(403, BRANCH_ACCESS_DENIED, request)` → `select-branch`.
+  - `(403, AUTH_FORBIDDEN, request)` → `forbidden-toast`; `(409, TENANT_CONTEXT_MISMATCH, request)` → `tab-mismatch`.
+  - `(401, AUTH_UNAUTHORIZED, refresh)` và `(401, AUTH_TOKEN_EXPIRED, refresh)` → `logout/expired`.
+  - `(401, AUTH_SESSION_REVOKED, refresh)` → `logout/revoked`; `(401, AUTH_ACCOUNT_LOCKED, refresh)` → `logout/locked`.
+  - `(403, TENANT_ACCESS_DENIED, refresh)` → `logout/tenant-lost`; `(403, BRANCH_ACCESS_DENIED, refresh)` → `logout/branch-lost` (E15).
+  - `(401, AUTH_UNAUTHORIZED, login)`, `(403, TENANT_ACCESS_DENIED, login)`, `(403, TENANT_ACCESS_DENIED, select)` → `pass-through`.
+  - `(409, TENANT_DOMAIN_ALREADY_EXISTS, request)`, `(0, NETWORK, request)` → `pass-through`.
 
-## T06: Thông báo và dải lệch tab (giai đoạn 2)
+## T08: Thông báo và dải lệch tab (giai đoạn 2)
 - **Files:** tạo `core/notify/notification.service.ts` + spec, `shared/toast-host/toast-host.ts`; sửa `app.ts`, `layout/app-shell/*`.
-- **Việc làm:** toast góc dưới (trên điện thoại chiếm hết bề ngang, cao tối thiểu 44px), màu theo token có sẵn; dải cảnh báo trên đầu khung khi `tabMismatch()` với nút "Tải lại trang" (`location.reload()`).
-- **Acceptance:** `show('x','error')` → `toasts().length === 1`, sau 5 giây (fake timer) → 0; `raiseTabMismatch()` → dải hiện trong `AppShell` (spec component).
+- **Việc làm:** toast góc dưới (điện thoại chiếm hết bề ngang, cao tối thiểu 44px), màu theo token có sẵn. Dải cảnh báo đầu khung khi `tabMismatch()`: "Tab này không còn khớp với phiên đăng nhập (đã đổi nhà xe, chi nhánh hoặc tài khoản ở tab khác)". Hai nút: "Tải lại trang" (xác nhận tại chỗ: dữ liệu chưa lưu sẽ mất, rồi `location.reload()`), "Chọn nhà xe" (chỉ hiện khi tài khoản có hơn 1 nhà xe; xóa phiên tab rồi về `/login`).
+- **Acceptance:** `show('x','error')` → 1 toast, sau 5 giây (fake timer) → 0; `raiseTabMismatch()` → dải hiện trong `AppShell`; bấm "Tải lại trang" hiện xác nhận trước.
 
-## T07: Interceptor mới (giai đoạn 2)
+## T09: Interceptor mới (giai đoạn 2)
 - **Files:** sửa `core/auth/auth.interceptor.ts` + spec.
 - **Acceptance (spec với `HttpTestingController`):**
-  - Người dùng nhà xe, `tabTenantId = A` → request có `X-Tenant-Id: A` và `Authorization`.
-  - Super Admin → không có `X-Tenant-Id`.
-  - `401 AUTH_TOKEN_EXPIRED` → đúng 1 lần `POST /api/v1/auth/refresh-token`, rồi gửi lại request với token mới (E1).
-  - Hai request cùng lỗi `AUTH_TOKEN_EXPIRED` → chỉ 1 lần refresh (dùng `refreshInFlight$` sẵn có) (E2).
-  - `401 AUTH_SESSION_REVOKED` → không refresh, `clearSession`, điều hướng `/login?reason=revoked`.
-  - `403 TENANT_ACCESS_DENIED` → điều hướng `/select-tenant`, phiên vẫn còn.
-  - `409 TENANT_CONTEXT_MISMATCH` → `tabMismatch() === true`, lỗi vẫn ném cho caller.
+  - Người dùng nhà xe, `tabContext.tenantId = A` → request có `X-Tenant-Id: A` và `Authorization`; Super Admin → không có `X-Tenant-Id`.
+  - `401 AUTH_TOKEN_EXPIRED` → đúng 1 `POST /api/v1/auth/refresh-token`, gửi lại đúng 1 lần với token mới (E1).
+  - Hai request cùng `AUTH_TOKEN_EXPIRED` → 1 lần refresh (E2).
+  - Lần gửi lại lại nhận `401 AUTH_TOKEN_EXPIRED` → không refresh lần hai, xử lý `logout/expired`.
+  - Refresh trả `contextChanged = true` → không gửi lại, `tabMismatch() = true`, lỗi gốc tới caller (E3).
+  - Refresh lỗi `403 TENANT_ACCESS_DENIED` → `clearSession`, `/login?reason=tenant-lost` (E15).
+  - Refresh lỗi `401 AUTH_SESSION_REVOKED` → `/login?reason=revoked` (giữ lý do của refresh).
+  - `401 AUTH_SESSION_REVOKED` từ request → không refresh, `/login?reason=revoked` (E4).
+  - `403 TENANT_ACCESS_DENIED` từ request → `/select-tenant`, phiên còn.
+  - `409 TENANT_CONTEXT_MISMATCH` → `tabMismatch() = true`.
+  - Đang `tabMismatch()` → request `/api/v1/tenants` không được gửi, lỗi cục bộ `TAB_CONTEXT_MISMATCH`; request `/api/v1/auth/logout` vẫn gửi.
   - `400 VALIDATION_ERROR` → không điều hướng, lỗi tới caller.
 
-## T08: Màn đăng nhập hiện lý do (giai đoạn 2)
-- **Files:** sửa `features/login/*`.
-- **Việc làm:** đọc `reason` trên URL: `revoked` → "Phiên đăng nhập trên thiết bị này đã bị thu hồi hoặc hết hạn. Vui lòng đăng nhập lại."; `locked` → "Tài khoản đã bị khóa."; `expired` → "Phiên làm việc đã hết hạn."
-- **Acceptance:** spec cho 3 lý do và không có lý do.
+## T10: Màn đăng nhập và màn chọn (giai đoạn 2)
+- **Files:** sửa `features/login/*`, `features/select-tenant/*`, `features/select-branch/*`.
+- **Việc làm:** đăng nhập đọc `reason`: `revoked` "Phiên đăng nhập trên thiết bị này đã bị thu hồi hoặc hết hạn.", `locked` "Tài khoản đã bị khóa.", `expired` "Phiên làm việc đã hết hạn.", `tenant-lost` "Bạn không còn quyền ở nhà xe đang chọn. Vui lòng đăng nhập lại.", `branch-lost` "Bạn không còn quyền ở chi nhánh đang chọn. Vui lòng đăng nhập lại.". Lỗi của `login` hiện trên form, kể cả `403 TENANT_ACCESS_DENIED`. Màn chọn: lỗi `403` của `select-tenant`/`switch-branch` hiện trên màn, đánh dấu mục đó không chọn được, cho chọn mục khác; danh sách rỗng có nút "Đăng xuất".
+- **Acceptance:** spec 5 lý do và không lý do; spec màn chọn nhà xe nhận `403` vẫn ở `/select-tenant`, hiện thông báo của backend.
 
-## T09: Trang thiết bị đăng nhập (giai đoạn 2)
+## T11: Trang thiết bị đăng nhập (giai đoạn 2)
 - **Files:** tạo `core/auth/session.service.ts` + spec, `features/sessions/*`; sửa `app.routes.ts` (route `sessions` trong khung), `core/navigation/nav-items.ts` + spec (mục "Thiết bị đăng nhập", ai cũng thấy).
-- **Việc làm:** danh sách thẻ: tên thiết bị, IP, hoạt động lần cuối, hết hạn; thẻ `isCurrent` có nhãn "Thiết bị này", không có nút thu hồi; các thẻ khác có "Thu hồi" (xác nhận tại chỗ); nút "Đăng xuất các thiết bị khác" hiện số đã thu hồi. Tải dùng skeleton.
-- **Acceptance:** `revoke(id)` gọi `DELETE /api/v1/auth/sessions/{id}`, xong tải lại danh sách; `revokeOthers()` gọi `POST …/revoke-others`, toast "Đã đăng xuất N thiết bị khác"; Super Admin và người dùng nhà xe đều thấy mục menu.
+- **Việc làm:** thẻ: tên thiết bị, IP, hoạt động lần cuối, hết hạn; thẻ `isCurrent` có nhãn "Thiết bị này", không có nút thu hồi; thẻ khác có "Thu hồi" (xác nhận tại chỗ); nút "Đăng xuất các thiết bị khác" báo số đã thu hồi. Tải dùng skeleton.
+- **Acceptance:** `revoke(id)` gọi `DELETE /api/v1/auth/sessions/{id}` rồi tải lại; `revokeOthers()` → toast "Đã đăng xuất N thiết bị khác"; backend trả lỗi khi thu hồi → hiện thông báo, danh sách giữ nguyên; tải lại danh sách khi phiên hiện tại đã bị thu hồi ở nơi khác → `401 AUTH_SESSION_REVOKED` → `/login?reason=revoked` (E13).
 
-## T10: Model nhà xe và tài khoản (giai đoạn 3)
-- **Files:** sửa `core/models/tenant.models.ts`, `core/testing/tenant-fixtures.ts`; tạo `core/models/user.models.ts`.
-- **Acceptance:** khớp 4.1 từng trường; `ng build` báo lỗi ở mọi chỗ còn dùng `settings`, `AdminInput`, `CreateTenantResult` (để T11–T15 sửa hết).
-
-## T11: `TenantService` và `SuperAdminUserService` (giai đoạn 3)
-- **Files:** sửa `features/tenants/tenant.service.ts` + spec; tạo `features/tenants/super-admin-user.service.ts` + spec.
+## T12: Model và service mới, song song code cũ (giai đoạn 3)
+- **Files:** tạo `core/models/tenant-v2.models.ts`, `core/models/user.models.ts`, `features/tenants/super-admin-user.service.ts` + spec; sửa `core/testing/tenant-fixtures.ts`, `features/tenants/tenant.service.ts` + spec (thêm hàm mới, giữ hàm cũ).
 - **Acceptance:**
-  - `list({ keyword: ' An ', isActive: null, page: 0, size: 10 })` → `GET /api/v1/tenants?page=0&size=10&keyword=An` (không có `isActive`).
-  - `addAdmin('t1','u1')` → `POST /api/v1/tenants/t1/admins` body `{ userId: 'u1' }`, trả `TenantDetail`.
-  - `removeAdmin('t1','u1')` → `DELETE /api/v1/tenants/t1/admins/u1`.
-  - `search('', 0, 10)` với response `Page` mẫu → `{ items, totalElements, pageNumber: 0, totalPages }`; `keyword` rỗng thì không gửi.
-  - `create({...})` → `POST /api/v1/super-admin/users`.
+  - `listPage({ keyword: ' An ', isActive: null, page: 0, size: 10 })` → `GET /api/v1/tenants?page=0&size=10&keyword=An` (không có `isActive`).
+  - `addAdmin('t1','u1')` → `POST /api/v1/tenants/t1/admins` body `{ userId: 'u1' }`; `removeAdmin('t1','u1')` → `DELETE /api/v1/tenants/t1/admins/u1`.
+  - `search('', 0, 10)` với response `Page` mẫu → `{ items, totalElements, pageNumber: 0, totalPages, isLast }`, không gửi `keyword`.
+  - `create({ email, password, fullname, phone: '' })` → body không có `phone`.
+  - `ng build` qua (code cũ chưa đổi).
 
-## T12: Danh sách nhà xe (giai đoạn 3)
+## T13: Danh sách nhà xe (giai đoạn 3)
 - **Files:** sửa `features/tenants/tenant-list/*`.
-- **Việc làm:** đọc `items`, `pageNumber`, `totalPages`; giữ tìm kiếm, lọc trạng thái, phân trang 10 dòng và cơ chế "chỉ nhận kết quả lần gọi mới nhất"; trạng thái rỗng có nút "Thêm nhà xe"; tải dùng skeleton.
-- **Acceptance:** spec hiển thị đúng số dòng từ `PageResponse`; đổi trang gửi `page` đúng; keyword có `%` vẫn gửi nguyên (backend xử lý).
+- **Việc làm:** dùng `listPage`; giữ tìm kiếm, lọc trạng thái, phân trang 10 dòng, cơ chế "chỉ nhận kết quả lần gọi mới nhất"; màn trống có nút "Thêm nhà xe"; skeleton khi tải. Gợi ý dưới ô tìm: tìm theo tên hoặc domain.
+- **Acceptance:** hiển thị đúng số dòng từ `PageResponse`; đổi trang gửi `page` đúng; câu trả lời cũ về muộn bị bỏ (E12).
 
-## T13: Ô chọn tài khoản (giai đoạn 3)
+## T14: Ô chọn tài khoản: tìm và chọn (giai đoạn 3)
 - **Files:** tạo `features/tenants/user-picker/*`.
 - **Hợp đồng component:** input `excludeUserIds: string[]`; output `picked: SuperAdminUser`.
-- **Việc làm:** ô tìm (chờ 300ms sau khi gõ), danh sách kết quả dạng thẻ bấm được cả khối (họ tên, email, SĐT), ẩn người trong `excludeUserIds`; nút "Tạo tài khoản mới" mở form nhỏ (email, họ tên, SĐT, mật khẩu) gọi `create`, thành công thì phát `picked` với tài khoản vừa tạo; email trùng (`ERR_400`) hiện dưới ô email.
-- **Acceptance:** gõ "an" → sau 300ms đúng 1 request `keyword=an`; người trong `excludeUserIds` không hiện; tạo thành công phát `picked` (E7, E8).
+- **Việc làm:** ô tìm, chờ 300ms sau khi gõ, chỉ nhận phản hồi của lần gõ cuối; danh sách thẻ bấm được cả khối (họ tên, email, SĐT); ẩn người trong `excludeUserIds`; nút "Tải thêm" khi `isLast = false` (lọc `excludeUserIds` có thể làm một trang ít dòng hơn `size`); màn trống "Không tìm thấy tài khoản".
+- **Acceptance:** gõ "an" → sau 300ms đúng 1 request `keyword=an`; gõ "a" rồi "an", phản hồi "a" về sau → bị bỏ; người trong `excludeUserIds` không hiện; "Tải thêm" gửi `page=1` và nối kết quả (E7).
 
-## T14: Form tạo và sửa nhà xe (giai đoạn 3)
+## T15: Ô chọn tài khoản: tạo tài khoản (giai đoạn 3)
+- **Files:** sửa `features/tenants/user-picker/*`.
+- **Việc làm:** nút "Tạo tài khoản mới" mở form nhỏ (email, họ tên, SĐT tùy chọn, mật khẩu 6–50). Thành công: phát `picked`, hiện "Đã tạo tài khoản {email}. Tài khoản đã lưu, kể cả khi bạn chưa lưu nhà xe.". `ERR_400` gắn dưới ô email (email đã có, gợi ý tìm ở danh sách); `VALIDATION_ERROR` gắn theo từng ô.
+- **Acceptance:** tạo thành công phát `picked`; `ERR_400` hiện dưới ô email; SĐT để trống không bị chặn (E8, E21).
+
+## T16: Form tạo và sửa nhà xe (giai đoạn 3)
 - **Files:** sửa `features/tenants/tenant-form/*`, `features/tenants/tenant-validators.ts` + spec.
-- **Tạo:** `name`, `domain` (cắt khoảng trắng, chữ thường), `logoUrl`, `contactEmail`, `contactPhone`, danh sách chủ chọn bằng `UserPicker` (ít nhất 1, không trùng, bỏ được từng người). Ô tùy chọn trống thì không gửi. Gói hiện cố định "FREE", không cho chọn.
-- **Sửa:** chỉ `name`, `logoUrl`, `contactEmail`, `contactPhone`; `domain` và gói hiện chỉ đọc; ô trống gửi chuỗi rỗng (backend lưu `null`). Bỏ ô `settings` và các ô cũ của `admin-email-check`.
-- **Lỗi:** `VALIDATION_ERROR` hiện dưới từng ô (kể cả `adminUserIds`); `TENANT_DOMAIN_ALREADY_EXISTS` dưới ô domain; mã khác thành thông báo chung.
-- **Acceptance:** tạo gửi `{ name, domain: 'an-phat.vn', adminUserIds: [u1] }` khi nhập " An-Phat.VN "; chưa chọn chủ → nút gửi tắt kèm lời nhắc; 409 domain hiện dưới ô domain; sửa không gửi `domain` (E9, E10).
+- **Tạo:** `name`, `domain` (cắt khoảng trắng, chữ thường), `logoUrl`, `contactEmail`, `contactPhone`, danh sách chủ chọn bằng `UserPicker` (ít nhất 1, không trùng, bỏ được từng người). Giới hạn độ dài và định dạng email theo 4.1. Ô tùy chọn trống thì không gửi. Gói hiện cố định "FREE".
+- **Sửa:** chỉ `name`, `logoUrl`, `contactEmail`, `contactPhone`; `domain` và gói chỉ đọc; ô trống gửi chuỗi rỗng.
+- **Lỗi:** `VALIDATION_ERROR` dưới từng ô (kể cả `adminUserIds`); `TENANT_DOMAIN_ALREADY_EXISTS` dưới ô domain; `DATA_INTEGRITY_CONFLICT` và mã khác thành thông báo chung. Lưu lỗi thì giữ nguyên các ô và danh sách chủ đã chọn.
+- **Acceptance:** nhập " An-Phat.VN " gửi `domain: 'an-phat.vn'`; chưa chọn chủ → nút lưu tắt kèm lời nhắc; `409 TENANT_DOMAIN_ALREADY_EXISTS` hiện dưới ô domain và danh sách chủ vẫn còn (E9, E21); `DATA_INTEGRITY_CONFLICT` hiện thông báo chung (E10); tên dài 256 ký tự bị chặn tại form; sửa không gửi `domain`.
 
-## T15: Chi tiết nhà xe, thêm/gỡ chủ (giai đoạn 3)
-- **Files:** sửa `features/tenants/tenant-detail/*`; xóa `features/tenants/admin-email-check.ts`, `admin-email-check.spec.ts`, `admin-email-check-note/`.
-- **Việc làm:** đọc `TenantDetail`; bỏ nút xóa mềm; khóa/mở hỏi xác nhận tại chỗ; danh sách chủ có nút "Gỡ" (xác nhận tại chỗ), nút tắt kèm lời giải thích khi chỉ còn 1 chủ; "Thêm chủ" mở `UserPicker` với `excludeUserIds` là chủ hiện tại; nhà xe đang khóa vẫn thêm được (khác FE cũ, đúng backend). Response của thêm/gỡ đã là `TenantDetail` nên cập nhật trực tiếp, không gọi lại `GET`.
-- **Acceptance:** gỡ khi còn 2 chủ → `DELETE`, danh sách còn 1, nút gỡ tắt; backend trả `409 TENANT_LAST_ADMIN_CANNOT_BE_REMOVED` (hai Super Admin cùng gỡ) → hiện thông báo của backend (E11); thêm trả `409 TENANT_ADMIN_ALREADY_ASSIGNED` → hiện thông báo; `ng build` không còn tham chiếu `admin-email-check`.
+## T17: Chi tiết nhà xe và khóa/mở (giai đoạn 3)
+- **Files:** sửa `features/tenants/tenant-detail/*`.
+- **Việc làm:** dùng `getDetail`; hiển thị thông tin và danh sách chủ (`fullName`, `email`, trạng thái tài khoản); bỏ nút xóa mềm; khóa/mở hỏi xác nhận tại chỗ, cập nhật từ `Tenant` trả về; nút "Sửa".
+- **Acceptance:** hiển thị đúng từ `TenantDetail`; khóa → `PATCH …/status { isActive: false }`, thẻ trạng thái đổi; `404 TENANT_NOT_FOUND` hiện màn "Không tìm thấy nhà xe".
 
-## T16: Chạy thử toàn bộ (giai đoạn 3)
+## T18: Thêm và gỡ chủ (giai đoạn 3)
+- **Files:** sửa `features/tenants/tenant-detail/*`.
+- **Việc làm:** "Thêm chủ" mở `UserPicker` với `excludeUserIds` là chủ hiện tại; trước khi gửi hiện xác nhận: "Nếu người này đang là nhân viên của nhà xe, vai trò sẽ đổi thành chủ." (Q9); nhà xe đang khóa vẫn thêm được. Mỗi chủ có nút "Gỡ" (xác nhận tại chỗ); nút tắt kèm lời giải thích khi chỉ còn 1 chủ. Thêm/gỡ thành công cập nhật từ `TenantDetail` trả về. Lỗi `409` (`TENANT_ADMIN_ALREADY_ASSIGNED`, `TENANT_LAST_ADMIN_CANNOT_BE_REMOVED`) hoặc `404 TENANT_ADMIN_NOT_ASSIGNED`: hiện thông báo của backend rồi tải lại chi tiết.
+- **Acceptance:** gỡ khi còn 2 chủ → `DELETE`, còn 1, nút gỡ tắt; `409 TENANT_LAST_ADMIN_CANNOT_BE_REMOVED` → thông báo + `GET` chi tiết lần nữa (E11); thêm trả `409 TENANT_ADMIN_ALREADY_ASSIGNED` → thông báo + tải lại; hộp xác nhận thêm chủ có câu về đổi vai trò.
+
+## T19: Dọn code cũ (giai đoạn 3)
+- **Files:** xóa `features/tenants/admin-email-check.ts`, `admin-email-check.spec.ts`, `admin-email-check-note/`; thay `core/models/tenant.models.ts` bằng nội dung `tenant-v2.models.ts` và xóa file `-v2`; xóa hàm cũ trong `TenantService`; bỏ re-export `ApiSuccess`/`ApiFailure` khỏi `auth.models.ts`.
+- **Acceptance:** `ng build` qua; `grep` không còn `admin-email-check`, `settings`, `AdminInput`, `CreateTenantResult`, `tenant-v2`.
+
+## T20: Chạy thử toàn bộ (giai đoạn 3)
 - **Files:** sửa mục 11 của file này.
-- **Việc làm:** `ng test` toàn bộ; chạy `ng serve` với backend 8080, đi hết danh sách kiểm tra ở mục 11 trên Chrome (giả lập 390px và 1280px).
-- **Acceptance:** mọi dòng mục 11 có kết quả; test lỗi (nếu có) được ghi rõ lý do.
+- **Việc làm:** `ng test` toàn bộ; `ng serve` với backend 8080, đi hết danh sách mục 11 trên Chrome (giả lập 390px và 1280px).
+- **Acceptance:** đạt khi (1) mọi test của file đã đụng trong T04–T19 qua, test lỗi còn lại chỉ thuộc danh sách mốc T01 và có ghi lý do; (2) mọi kịch bản bắt buộc ở mục 11 đạt; kịch bản không làm được ghi lý do.
 
 ---
 
@@ -397,20 +457,28 @@ T05 và T06 chạy song song với T04. T10–T11 có thể làm song song với
 
 | # | Tình huống | Xử lý | Task |
 |---|---|---|---|
-| E1 | Access token hết hạn giữa lúc đang gửi form | Làm mới ngầm rồi gửi lại, form giữ nguyên | T07 |
-| E2 | Nhiều request cùng hết hạn một lúc | Một lần `refresh-token` dùng chung | T07 |
-| E3 | Tab A đổi nhà xe, tab B vẫn mở | `tabTenantId` của B giữ cũ → backend `409` → dải cảnh báo, không ghi nhầm nhà xe | T04, T07 |
-| E4 | Đăng nhập thiết bị thứ 6, phiên cũ nhất bị đẩy ra | Thiết bị cũ nhận `AUTH_SESSION_REVOKED` → về `/login?reason=revoked` | T07, T08 |
-| E5 | Refresh token hết hạn (7 ngày) hoặc không có cookie | `refresh-token` lỗi → xóa phiên, về `/login?reason=expired`; khi tải trang thì ở `/login` không báo lỗi | T04, T07 |
-| E6 | Người dùng bị gỡ khỏi nhà xe khi đang làm | `TENANT_ACCESS_DENIED` hoặc `AUTH_UNAUTHORIZED` → về màn chọn nhà xe hoặc đăng nhập | T07 |
-| E7 | Tìm tài khoản không có kết quả | Màn trống "Không tìm thấy tài khoản" + nút "Tạo tài khoản mới" | T13 |
-| E8 | Tạo tài khoản trùng email | Hiện lỗi `ERR_400` dưới ô email, gợi ý tìm ở danh sách | T13 |
-| E9 | Domain có chữ hoa, khoảng trắng | Chuẩn hóa trước khi gửi | T14 |
-| E10 | Hai request tạo cùng domain | Một bên nhận `409 DATA_INTEGRITY_CONFLICT` hoặc `TENANT_DOMAIN_ALREADY_EXISTS`, hiện thông báo | T14 |
-| E11 | Gỡ chủ cuối cùng | Nút tắt khi còn 1 chủ; vẫn xử lý `409` từ backend | T15 |
-| E12 | Câu trả lời danh sách cũ về muộn | Bỏ kết quả không phải lần gọi mới nhất (giữ cơ chế FE cũ) | T12 |
-| E13 | Super Admin thu hồi chính phiên hiện tại | Thẻ "Thiết bị này" không có nút thu hồi | T09 |
-| E14 | Mất mạng hoặc backend tắt | `toApiError` trả `NETWORK`, hiện "Không kết nối được máy chủ" | T03 |
+| E1 | Access token hết hạn giữa lúc gửi form | Refresh ngầm, gửi lại một lần, form giữ nguyên | T09 |
+| E2 | Nhiều request cùng hết hạn | Một lần `refresh-token` dùng chung | T09 |
+| E3 | Tab A đổi nhà xe, tab B refresh nhận token nhà xe mới | B so với `tabContext`, dừng gửi lại, bật dải lệch, chặn request nghiệp vụ | T06, T08, T09 |
+| E4 | Đăng nhập thiết bị thứ 6, phiên cũ nhất bị đẩy ra | Thiết bị cũ nhận `AUTH_SESSION_REVOKED` → `/login?reason=revoked` | T09, T10 |
+| E5 | Refresh token hết hạn hoặc không có cookie khi đang dùng | Xóa phiên, `/login?reason=expired` | T07, T09 |
+| E6 | Người dùng bị gỡ khỏi nhà xe khi token còn hạn | Request nhận `TENANT_ACCESS_DENIED` → về `/select-tenant`, chọn nhà xe khác | T09, T10 |
+| E7 | Tìm tài khoản không có kết quả | Màn trống + nút "Tạo tài khoản mới" | T14 |
+| E8 | Tạo tài khoản trùng email | `ERR_400` dưới ô email | T15 |
+| E9 | Domain có chữ hoa, khoảng trắng | Chuẩn hóa trước khi gửi | T16 |
+| E10 | Hai request tạo cùng domain | Một bên nhận `DATA_INTEGRITY_CONFLICT`, hiện thông báo chung | T16 |
+| E11 | Gỡ chủ khi chỉ còn 1, hoặc backend trả `409` | Nút tắt khi còn 1; nhận `409` thì thông báo và tải lại chi tiết | T18 |
+| E12 | Câu trả lời danh sách cũ về muộn | Bỏ kết quả không phải lần gọi mới nhất | T13 |
+| E13 | Thu hồi phiên hiện tại; tải lại danh sách khi phiên hiện tại đã bị thu hồi nơi khác | Thẻ "Thiết bị này" không có nút thu hồi; `401 AUTH_SESSION_REVOKED` → đăng nhập lại | T11 |
+| E14 | Mất mạng, backend tắt, response thiếu `message` | `toApiError` trả `NETWORK`; parse được response không có `message` | T04 |
+| E15 | Refresh trả `403` vì nhà xe/chi nhánh trong cookie mất quyền | Đăng nhập lại với lý do `tenant-lost`/`branch-lost`, không đưa về màn chọn | T07, T09, T10 |
+| E16 | Kết quả refresh cũ về sau khi tab vừa đổi nhà xe | Bỏ theo `authGeneration` | T06 |
+| E17 | Tab khác đăng nhập tài khoản khác (cookie đổi người dùng) | `contextChanged` theo `userId` → dải lệch | T06, T09 |
+| E18 | Tab khác chỉ đổi chi nhánh | `contextChanged` theo `branchId` → dải lệch | T06, T09 |
+| E19 | Tab đang ở màn chọn nhà xe (`tenantId = null`), tab khác đã chọn | `contextChanged` → dải lệch | T06 |
+| E20 | Mở trang khi chưa có cookie | Vào `/login` bình thường, không thông báo đỏ | T06 |
+| E21 | Đã tạo tài khoản trong form nhưng lưu nhà xe lỗi hoặc hủy | Báo tài khoản đã được lưu; lưu lỗi thì giữ người đã chọn; sau này tìm lại được trong ô tìm | T15, T16 |
+| E22 | Hai Super Admin cùng lúc gỡ hai chủ khác nhau | Backend có thể xóa cả hai (đều đọc thấy còn 2 chủ). FE không chặn được; ghi R7 cho backend | R7 |
 
 ---
 
@@ -418,41 +486,50 @@ T05 và T06 chạy song song với T04. T10–T11 có thể làm song song với
 
 | # | Rủi ro | Khả năng / Ảnh hưởng | Cách xử lý |
 |---|---|---|---|
-| R1 | Biên bản 22/10 chọn modal đăng nhập lại tại chỗ; Hình 6 ngày 02/12 chọn về `/login` | Cao / Vừa | Làm theo Hình 6 (mới hơn, khớp code). Hỏi Hiếu; nếu chốt modal thì thêm task riêng, chỉ đổi nhánh `logout` của T07 |
-| R2 | Nhánh `refactor-auth`, `giangdt-user` còn đổi hợp đồng | Vừa / Vừa | Hợp đồng nằm ở model và service; đổi thì sửa T03/T10–T11 trước, chạy lại spec |
-| R3 | Seed V2 có tên tiếng Việt sai mã hóa | Chắc chắn / Thấp | Chỉ ảnh hưởng hiển thị dữ liệu mẫu, không sửa ở FE |
-| R4 | `GET /super-admin/users` trả `Page` của Spring (Spring cũng cảnh báo không nên trả trực tiếp) | Chắc chắn / Thấp | Bọc trong `SuperAdminUserService`; báo giangdt đổi sang `PageResponse` |
-| R5 | Mỗi lần đăng nhập khi chạy thử tạo một phiên; quá 5 phiên thì phiên cũ bị đẩy ra | Cao / Thấp | Khi thử E4 chủ động dùng; các bước khác đăng xuất sau khi xong |
-| R6 | Test cũ dựa trên API cũ lỗi hàng loạt sau T01 | Chắc chắn / Thấp | Ghi mốc ở T01, mỗi task sửa test của file mình đụng |
+| R1 | Q10: biên bản 22/10 chọn modal đăng nhập lại tại chỗ; Hình 6 ngày 02/12 chọn về `/login` | Cao / Vừa | Làm theo Hình 6. Nếu Hiếu chốt modal, thêm task riêng; khi đó còn phải chốt gửi lại request nào sau khi đăng nhập lại (chỉ khi cùng người dùng và ngữ cảnh) |
+| R2 | Nhánh `refactor-auth`, `giangdt-user` còn đổi hợp đồng | Vừa / Vừa | Hợp đồng gom ở model và service; đổi thì sửa T04/T12 trước, chạy lại spec |
+| R3 | Seed V2 có tên tiếng Việt sai mã hóa | Chắc chắn / Thấp | Chỉ ảnh hưởng hiển thị dữ liệu mẫu |
+| R4 | `GET /super-admin/users` trả `Page` gốc của Spring | Chắc chắn / Thấp | Bọc trong `SuperAdminUserService`; báo giangdt đổi sang `PageResponse` |
+| R5 | Mỗi lần đăng nhập khi chạy thử tạo một phiên, quá 5 thì phiên cũ bị đẩy ra | Cao / Thấp | Chủ động dùng cho E4; các bước khác đăng xuất sau khi xong |
+| R6 | Test cũ dựa trên API cũ lỗi hàng loạt sau T01 | Chắc chắn / Thấp | Ghi mốc ở T01; mỗi task sửa test của file mình đụng |
+| R7 | Gỡ chủ đồng thời có thể để nhà xe không còn chủ (E22) | Thấp / Cao | Việc của backend (khóa dòng hoặc kiểm tra lại sau khi xóa); ghi vào sổ tay để báo nhóm |
+| R8 | Lỗi `ERR_400` của `POST /super-admin/users` hiện chỉ do trùng email | Vừa / Thấp | Nếu backend thêm lý do khác cùng mã, đổi T15 sang hiện thông báo chung |
 
 ---
 
 # 11. Verification Plan
 
-**Tự động:** `npx ng build` và `npx ng test --watch=false` sau mỗi task; mốc T01 và kết quả cuối ghi ở đây.
+**Tự động:** `npx ng build` và `npx ng test --watch=false` sau mỗi task.
 
-**Chạy thử trên Chrome (T16)**, backend `integration/2026-12` ở 8080:
+**Mốc T01:** _(ghi ở T01)_
 
-| # | Kịch bản | Kết quả mong đợi |
-|---|---|---|
-| 1 | Chưa đăng nhập mở `/tenants` | Về `/login` |
-| 2 | Super Admin đăng nhập | Vào `/home`, menu có "Nhà xe", "Thiết bị đăng nhập" |
-| 3 | `admin@rentcarhanoi.vn` (1 nhà xe, 2 chi nhánh) | `/select-branch`, chọn xong về `/home` |
-| 4 | `sale@rentcarhanoi.vn` (không có chi nhánh) | Thẳng `/home` |
-| 5 | Tải lại trang ở `/tenants` | Ở lại `/tenants` |
-| 6 | Đợi access token hết hạn (15 phút) rồi bấm tải danh sách | Tự làm mới, có dữ liệu |
-| 7 | Đăng nhập cùng tài khoản thêm 5 lần ở trình duyệt khác, quay lại tab đầu thao tác | Về `/login` với lý do "đã bị thu hồi" |
-| 8 | Trang thiết bị: thu hồi một thiết bị, rồi "Đăng xuất các thiết bị khác" | Danh sách cập nhật, toast có số thiết bị |
-| 9 | Hai tab cùng tài khoản nhà xe có quyền ở 2 nhà xe; tab A đổi nhà xe; tab B thao tác sau khi token làm mới | Tab B hiện dải lệch nhà xe |
-| 10 | Tạo nhà xe: tìm chủ có sẵn + tạo chủ mới trong form, domain chữ hoa | 201, chuyển sang chi tiết, domain chữ thường, 2 chủ |
-| 11 | Tạo nhà xe trùng domain | Lỗi dưới ô domain |
-| 12 | Sửa hồ sơ, xóa trống số điện thoại | Lưu, số điện thoại trống |
-| 13 | Khóa rồi mở nhà xe | Trạng thái đổi, có xác nhận |
-| 14 | Thêm chủ, gỡ chủ, gỡ đến khi còn 1 | Nút gỡ tắt khi còn 1 |
-| 15 | Người dùng nhà xe mở `/tenants` | Về `/home` |
-| 16 | 360px, 390px, 768px, 1280px | Không cuộn ngang, nút cao ≥ 44px |
+**Kết quả T20:** _(ghi ở T20)_
 
-Kịch bản 9 cần một tài khoản thuộc 2 nhà xe; seed V2 chưa có, tạo bằng các API ở giai đoạn 3 (tạo nhà xe thứ hai với `admin@rentcarhanoi.vn` làm chủ).
+**Chạy thử trên Chrome (T20)**, backend `integration/2026-12` ở 8080, dữ liệu T03:
+
+| # | Kịch bản | Kết quả mong đợi | Bắt buộc |
+|---|---|---|---|
+| 1 | Chưa đăng nhập mở `/tenants` | Về `/login`, không thông báo đỏ | Có |
+| 2 | Super Admin đăng nhập | `/home`, menu có "Nhà xe", "Thiết bị đăng nhập" | Có |
+| 3 | `admin@rentcarhanoi.vn` (2 nhà xe sau T03) | `/select-tenant` có 2 thẻ, chọn RentCar → `/select-branch` → `/home` | Có |
+| 4 | `sale@rentcarhanoi.vn` (không có chi nhánh) | Thẳng `/home` | Có |
+| 5 | Tải lại trang ở `/tenants` | Ở lại `/tenants` | Có |
+| 6 | Đợi access token hết hạn (15 phút) rồi tải danh sách | Tự làm mới, có dữ liệu | Có |
+| 7 | Đăng nhập cùng tài khoản thêm 5 lần ở trình duyệt khác, quay lại tab đầu thao tác | `/login` với lý do "đã bị thu hồi" | Có |
+| 8 | Trang thiết bị: thu hồi một thiết bị, rồi "Đăng xuất các thiết bị khác" | Danh sách cập nhật, toast có số thiết bị | Có |
+| 9 | `admin@rentcarhanoi.vn` mở 2 tab; tab A chọn nhà xe 2; tab B đợi token hết hạn rồi thao tác | Tab B hiện dải lệch, request không được gửi lại; "Tải lại trang" hỏi xác nhận rồi đưa tab B về đúng ngữ cảnh mới | Có |
+| 10 | Super Admin khóa nhà xe 2 trong lúc `admin@` đang ở nhà xe 2, token còn hạn, rồi thao tác | Về `/select-tenant`, nhà xe 2 không chọn được, chọn RentCar được | Có |
+| 11 | Như 10 nhưng đợi token hết hạn rồi mới thao tác | `/login` với lý do mất quyền nhà xe | Có |
+| 12 | Tạo nhà xe: tìm chủ có sẵn + tạo chủ mới trong form, domain chữ hoa | 201, chuyển sang chi tiết, domain chữ thường, 2 chủ | Có |
+| 13 | Tạo nhà xe trùng domain sau khi đã tạo tài khoản chủ mới | Lỗi dưới ô domain, chủ đã chọn vẫn còn, có câu báo tài khoản đã lưu | Có |
+| 14 | Sửa hồ sơ, xóa trống số điện thoại | Lưu, số điện thoại trống | Có |
+| 15 | Khóa rồi mở nhà xe | Trạng thái đổi, có xác nhận | Có |
+| 16 | Thêm chủ, gỡ chủ đến khi còn 1 | Nút gỡ tắt khi còn 1 | Có |
+| 17 | Người dùng nhà xe mở `/tenants` | Về `/home` | Có |
+| 18 | 360px, 390px, 768px, 1280px | Không cuộn ngang, nút cao ≥ 44px | Có |
+| 19 | Hai Super Admin cùng gỡ hai chủ khác nhau của nhà xe có 2 chủ | Ghi kết quả thực tế cho R7 | Không |
+
+`409 TENANT_CONTEXT_MISMATCH` từ backend chỉ xảy ra khi FE gửi header lệch token, điều mà E3 đã chặn trước; ca này kiểm bằng spec T09.
 
 ---
 
@@ -462,6 +539,6 @@ Chỉ chạy local. Code nằm trên `integration/2026-12`; commit theo từng g
 
 # 13. Future Improvements
 
-- Giai đoạn 4: màn người dùng và chi nhánh khi nhánh đồng đội ổn định.
-- Modal đăng nhập lại tại chỗ nếu Hiếu chốt (R1).
+- Giai đoạn 4: màn người dùng và chi nhánh khi nhánh đồng đội ổn định (theo dõi F16, F18).
+- Modal đăng nhập lại tại chỗ nếu Hiếu chốt (Q10, R1).
 - Build production và cấu hình Nginx theo `Architecture-Diagram.md`.
