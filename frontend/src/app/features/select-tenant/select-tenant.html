@@ -39,7 +39,7 @@
               } @else if (pendingTenantId() === tenant.tenantId) {
                 <span class="chip">Đang vào...</span>
               } @else {
-                <span class="chip">{{ tenant.role }}</span>
+                <span class="chip">{{ tenant.role | roleLabel }}</span>
               }
             </button>
           </li>

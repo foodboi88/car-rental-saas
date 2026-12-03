@@ -342,6 +342,12 @@ p {
   overflow-wrap: anywhere;
 }
 
+/* Các nhãn đứng thành cột hoặc cạnh nhau: rộng bằng nhau, nhãn dài hơn vẫn tự giãn. */
+.chip-even {
+  min-width: 136px;
+  text-align: center;
+}
+
 .chip-amber {
   background: var(--amber-soft);
   color: var(--amber-text);

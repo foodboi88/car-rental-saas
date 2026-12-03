@@ -1,6 +1,9 @@
 import { BranchSummary } from './auth.models';
 
 export const ACCOUNT_MANAGE_PERMISSION = 'account:manage';
+export const TENANT_ADMIN_ROLE = 'TENANT_ADMIN';
+/** Câu chung backend trả cho `ERR_400` không kèm lý do. */
+export const GENERIC_BAD_REQUEST = 'Dữ liệu yêu cầu không hợp lệ';
 
 export interface TenantUserSummary {
   id: string;

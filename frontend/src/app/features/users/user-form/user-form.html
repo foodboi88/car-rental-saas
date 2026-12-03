@@ -61,7 +61,7 @@
         <select id="staff-role" class="input" formControlName="roleId">
           <option value="" disabled>Chọn vai trò</option>
           @for (role of roles(); track role.id) {
-            <option [value]="role.id">{{ role.name }}</option>
+            <option [value]="role.id">{{ role.code | roleLabel: role.name }}</option>
           }
         </select>
         @if (error('roleId'); as message) { <span class="field-error">{{ message }}</span> }

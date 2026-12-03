@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, viewTenantUsersGuard } from './core/auth/auth.guards';
+import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, tenantOwnerGuard, viewTenantUsersGuard } from './core/auth/auth.guards';
 
 export const routes: Routes = [
   // Màn trước đăng nhập: thẻ nằm giữa màn hình, không có khung ứng dụng.
@@ -28,6 +28,11 @@ export const routes: Routes = [
     children: [
       { path: 'home', loadComponent: () => import('./features/home/home').then((m) => m.Home) },
       { path: 'sessions', loadComponent: () => import('./features/sessions/sessions').then((m) => m.Sessions) },
+      {
+        path: 'tenant-config',
+        canActivate: [tenantOwnerGuard],
+        loadComponent: () => import('./features/tenant-config/tenant-config').then((m) => m.TenantConfigPage),
+      },
       {
         path: 'tenants',
         canActivate: [superAdminGuard],

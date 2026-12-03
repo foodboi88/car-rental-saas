@@ -6,18 +6,17 @@ import { forkJoin, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 
 import { ApiError, toApiError } from '../../../core/auth/api-error';
-import { AssignableRole, TenantUserDetail } from '../../../core/models/tenant-user.models';
+import { AssignableRole, GENERIC_BAD_REQUEST, TenantUserDetail } from '../../../core/models/tenant-user.models';
 import { PASSWORD_MAX, PASSWORD_MIN, VN_PHONE_PATTERN } from '../../../core/models/user.models';
 import { NotificationService } from '../../../core/notify/notification.service';
 import { trimmedPattern } from '../../../core/validators';
 import { BranchService } from '../../branches/branch.service';
 import { trimmedEmail } from '../../tenants/tenant-validators';
 import { TenantUserService } from '../tenant-user.service';
+import { RoleLabelPipe } from '../../../shared/role-label.pipe';
 
 /** Đủ cho mọi gói có hạn mức; nhà xe gói không giới hạn có hơn số này thì cần phân trang. */
 const BRANCH_OPTION_LIMIT = 100;
-/** Backend chưa có mã riêng cho các ca này, chỉ trả thông báo chung. */
-const GENERIC_BAD_REQUEST = 'Dữ liệu yêu cầu không hợp lệ';
 
 type FieldName = 'email' | 'password' | 'fullName' | 'phone' | 'roleId';
 
@@ -29,7 +28,7 @@ interface BranchOption {
 /** Thêm nhân viên mới vào nhà xe, hoặc sửa nhân viên có sẵn khi đường dẫn có `:userId`. */
 @Component({
   selector: 'app-user-form',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, RoleLabelPipe],
   templateUrl: './user-form.html',
   styleUrl: './user-form.css',
 })

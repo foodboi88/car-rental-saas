@@ -8,6 +8,7 @@ import { toApiError } from '../../../core/auth/api-error';
 import { PageResponse } from '../../../core/models/api.models';
 import { TenantUserSummary } from '../../../core/models/tenant-user.models';
 import { TenantUserService } from '../tenant-user.service';
+import { RoleLabelPipe } from '../../../shared/role-label.pipe';
 
 type StatusFilter = 'all' | 'active' | 'locked';
 const STATUS_FILTER: Record<StatusFilter, boolean | null> = { all: null, active: true, locked: false };
@@ -15,7 +16,7 @@ const PAGE_SIZE = 10;
 
 @Component({
   selector: 'app-user-list',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, RoleLabelPipe],
   templateUrl: './user-list.html',
   styleUrl: './user-list.css',
 })

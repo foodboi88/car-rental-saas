@@ -37,7 +37,7 @@ describe('Home', () => {
   it('should_render_the_whole_page_for_super_admin_whose_permissions_are_null', async () => {
     const root = await renderAfterLogin(authPayload({ user: { roleCode: 'SUPER_ADMIN', permissions: null } }));
 
-    expect(root.textContent).toContain('SUPER_ADMIN');
+    expect(root.textContent).toContain('Super Admin');
     expect(root.textContent).toContain('Quyền (0)');
     expect(buttonLabels(root)).toContain('Làm mới token');
   });

@@ -11,7 +11,7 @@
   <section class="stat-grid" aria-label="Thông tin phiên">
     <div class="stat">
       <span class="stat-label">Vai trò</span>
-      <span class="stat-value"><span class="chip chip-amber">{{ u.roleCode }}</span></span>
+      <span class="stat-value"><span class="chip chip-amber">{{ u.roleCode | roleLabel }}</span></span>
       <span class="stat-sub">{{ u.email }}</span>
     </div>
     <div class="stat">

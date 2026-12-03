@@ -62,6 +62,11 @@ export class TenantUserService {
       .pipe(map(({ data }) => data));
   }
 
+  /** Khóa hoặc mở khóa tài khoản nhân viên. */
+  setStatus(id: string, isActive: boolean) {
+    return this.http.patch<ApiSuccess<null>>(TENANT_USERS_API + '/' + encodeURIComponent(id) + '/status', { isActive });
+  }
+
   get(id: string) {
     return this.http.get<ApiSuccess<TenantUserDetail>>(TENANT_USERS_API + '/' + encodeURIComponent(id)).pipe(
       map(({ data }) => data),

@@ -54,10 +54,10 @@
                 </span>
               </span>
               <span class="user-role">
-                @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap">{{ role }}</span> }
+                @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap chip-even">{{ user.roleCode | roleLabel: role }}</span> }
               </span>
               <span class="user-state">
-                <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
+                <span class="chip chip-even" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
                   {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
                 </span>
               </span>

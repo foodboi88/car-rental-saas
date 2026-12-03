@@ -2,6 +2,10 @@
   overflow-wrap: anywhere;
 }
 
+.user-actions {
+  margin-bottom: 16px;
+}
+
 .user-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
