@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.carrental.car_rental_backend.account.dto.ChangeUserStatusRequestDTO;
 import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.ResetPasswordRequestDTO;
+import com.carrental.car_rental_backend.account.dto.RoleSummaryDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.UserDetailResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UserOptionResponseDTO;
@@ -94,5 +95,9 @@ public class UserController {
         this.userService.resetPassword(id, request.getNewPassword());
         return ResponseEntity.ok(ApiResponse.success(null, "Đặt lại mật khẩu thành công"));
     }
-    
+
+    @GetMapping("/api/v1/roles")
+    public ResponseEntity<ApiResponse<List<RoleSummaryDTO>>> getAssignableRoles() {
+        return ResponseEntity.ok(ApiResponse.success(this.userService.getAssignableRoles()));
+    }
 }

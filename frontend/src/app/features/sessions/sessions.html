@@ -37,9 +37,18 @@
   } @else {
     @for (session of sessions(); track session.id) {
       <li class="card session" [class.session-current]="session.isCurrent">
+        @let device = deviceInfo(session.deviceName);
         <div class="session-head">
-          <app-icon name="device" />
-          <strong class="session-name">{{ session.deviceName || 'Thiết bị không rõ tên' }}</strong>
+          <app-browser-icon [browser]="device.browser" />
+          <span class="session-title">
+            <strong class="session-name">{{ session.deviceName || 'Thiết bị không rõ tên' }}</strong>
+            @if (device.kind !== 'unknown') {
+              <span class="session-kind">
+                <app-icon [name]="device.kind === 'mobile' ? 'device' : 'monitor'" />
+                {{ device.kind === 'mobile' ? 'Di động' : 'Máy tính' }}
+              </span>
+            }
+          </span>
           @if (session.isCurrent) {
             <span class="chip chip-amber">Thiết bị này</span>
           }

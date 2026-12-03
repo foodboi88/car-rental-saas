@@ -1,5 +1,6 @@
 package com.carrental.car_rental_backend.account.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,4 +23,6 @@ public interface RoleRepository extends JpaRepository<Role, UUID> {
 
   Optional<Role> findByTenantIdAndCode(UUID tenantId, String code);
   Optional<Role> findByIdAndTenantId(UUID userId, UUID tenantId);
+
+  List<Role> findByTenantIdAndCodeNot(UUID tenantId, String code);
 }

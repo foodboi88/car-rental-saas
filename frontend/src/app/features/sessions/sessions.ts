@@ -6,6 +6,8 @@ import { SessionService } from '../../core/auth/session.service';
 import { UserSession } from '../../core/models/auth.models';
 import { NotificationService } from '../../core/notify/notification.service';
 import { Icon } from '../../shared/icon/icon';
+import { BrowserIcon } from './browser-icon';
+import { deviceInfo } from './device-info';
 
 /** Số thẻ giả hiện trong lúc tải (tài khoản có tối đa 5 phiên). */
 const SKELETON_ROWS = [1, 2, 3];
@@ -13,7 +15,7 @@ const SKELETON_ROWS = [1, 2, 3];
 /** Trang "Thiết bị đăng nhập": xem các phiên đang hoạt động và thu hồi thiết bị khác. */
 @Component({
   selector: 'app-sessions',
-  imports: [DatePipe, Icon],
+  imports: [BrowserIcon, DatePipe, Icon],
   templateUrl: './sessions.html',
   styleUrl: './sessions.css',
 })
@@ -22,6 +24,7 @@ export class Sessions {
   private readonly notifications = inject(NotificationService);
 
   protected readonly skeletonRows = SKELETON_ROWS;
+  protected readonly deviceInfo = deviceInfo;
 
   readonly sessions = signal<UserSession[] | null>(null);
   readonly loading = signal(false);

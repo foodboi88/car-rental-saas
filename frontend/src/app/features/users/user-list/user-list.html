@@ -1,8 +1,11 @@
-<header class="page-head">
-  <h1 class="page-title">Người dùng</h1>
-  @if (!loading() && !errorMessage() && result(); as data) {
-    <p class="muted">{{ data.totalElements }} người dùng</p>
-  }
+<header class="page-head-row">
+  <div class="page-head">
+    <h1 class="page-title">Người dùng</h1>
+    @if (!loading() && !errorMessage() && result(); as data) {
+      <p class="muted">{{ data.totalElements }} người dùng</p>
+    }
+  </div>
+  <a class="btn btn-primary" routerLink="/users/new"><app-icon name="plus" />Thêm nhân viên</a>
 </header>
 
 <form class="user-filters" (ngSubmit)="search()" aria-label="Tìm và lọc người dùng">
@@ -51,10 +54,10 @@
                 </span>
               </span>
               <span class="user-role">
-                @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap">{{ role }}</span> }
+                @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap chip-even">{{ user.roleCode | roleLabel: role }}</span> }
               </span>
               <span class="user-state">
-                <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
+                <span class="chip chip-even" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
                   {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
                 </span>
               </span>

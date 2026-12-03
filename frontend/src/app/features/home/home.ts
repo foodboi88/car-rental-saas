@@ -10,12 +10,13 @@ import { AuthService } from '../../core/auth/auth.service';
 import { groupPermissions } from '../../core/models/permission-catalog';
 import { NotificationService } from '../../core/notify/notification.service';
 import { Icon } from '../../shared/icon/icon';
+import { RoleLabelPipe } from '../../shared/role-label.pipe';
 
 const CLOCK_TICK_MS = 1000;
 
 @Component({
   selector: 'app-home',
-  imports: [Icon],
+  imports: [Icon, RoleLabelPipe],
   templateUrl: './home.html',
   styleUrl: './home.css',
 })

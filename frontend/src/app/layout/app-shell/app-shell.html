@@ -53,7 +53,7 @@
           </div>
 
           <div class="menu-context">
-            <span class="chip chip-amber">{{ user()?.roleCode }}</span>
+            <span class="chip chip-amber">{{ user()?.roleCode | roleLabel }}</span>
             <span class="menu-context-row"><app-icon name="building" />{{ tenantLabel() }}</span>
             @if (branchLabel(); as branch) {
               <span class="menu-context-row"><app-icon name="branch" />{{ branch }}</span>

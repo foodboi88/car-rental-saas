@@ -6,7 +6,7 @@ import { ActivatedRouteSnapshot, CanActivateFn, provideRouter, RouterStateSnapsh
 import { AuthPayload } from '../models/auth.models';
 import { authPayload, BRANCH_1, success, TENANT_A } from '../testing/auth-fixtures';
 import { ROUTES } from './auth-routing';
-import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, viewTenantUsersGuard } from './auth.guards';
+import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, tenantOwnerGuard, viewTenantUsersGuard } from './auth.guards';
 import { AUTH_API, AuthService } from './auth.service';
 
 describe('auth guards', () => {
@@ -44,6 +44,18 @@ describe('auth guards', () => {
 
   it('should_let_guests_open_login', () => {
     expect(run(guestGuard)).toBe(true);
+  });
+
+  it('lets the tenant owner open the tenant config', () => {
+    loginAs(authPayload({ user: { tenantId: 'tenant-a', roleCode: 'TENANT_ADMIN', assignedBranches: [] } }));
+
+    expect(run(tenantOwnerGuard)).toBe(true);
+  });
+
+  it('sends staff away from the tenant config', () => {
+    loginAs(authPayload({ user: { tenantId: 'tenant-a', roleCode: 'STAFF', assignedBranches: [] } }));
+
+    expect(run(tenantOwnerGuard)).toBe(ROUTES.home);
   });
 
   it('allows a tenant user with the permission to manage the first branch', () => {

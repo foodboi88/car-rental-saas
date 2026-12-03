@@ -29,6 +29,11 @@ describe('visibleNavItems', () => {
     expect(item?.path).toBe('/tenants');
   });
 
+  it('should_show_tenant_config_to_the_tenant_owner_only', () => {
+    expect(labels(userInfo({ roleCode: 'TENANT_ADMIN' }))).toContain('Cấu hình');
+    expect(labels(userInfo({ roleCode: 'STAFF' }))).not.toContain('Cấu hình');
+  });
+
   it('should_hide_tenant_management_from_tenant_users', () => {
     expect(labels(userInfo({ permissions: ['booking:read'] }))).not.toContain('Nhà xe');
   });

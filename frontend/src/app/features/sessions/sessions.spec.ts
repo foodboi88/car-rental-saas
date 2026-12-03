@@ -33,6 +33,10 @@ describe('Sessions', () => {
   const button = (scope: ParentNode, label: string) =>
     Array.from(scope.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.includes(label));
 
+  it('should_show_a_generic_browser_icon_for_an_unrecognised_device_name', () => {
+    expect(cards()[0].querySelector('app-browser-icon svg')!.getAttribute('data-browser')).toBe('other');
+  });
+
   it('should_list_the_current_device_first_without_a_revoke_button', () => {
     expect(cards()[0].textContent).toContain('Chrome máy công ty');
     expect(cards()[0].textContent).toContain('Thiết bị này');

@@ -9,11 +9,41 @@
     }
   </div>
 } @else if (detail(); as user) {
+  @if (user.role.code !== 'TENANT_ADMIN') {
+    <div class="actions user-actions">
+      <a class="btn btn-ghost btn-sm" [routerLink]="['/users', user.id, 'edit']"><app-icon name="edit" />Sửa nhân viên</a>
+      <button type="button" class="btn btn-sm status-toggle" [class.btn-danger]="user.isActive" [class.btn-ghost]="!user.isActive"
+        [disabled]="confirmingStatus()" (click)="askStatusChange()">
+        <app-icon [name]="user.isActive ? 'lock' : 'unlock'" />{{ user.isActive ? 'Khóa tài khoản' : 'Mở khóa' }}
+      </button>
+    </div>
+  }
+  @if (statusError(); as message) {
+    <div class="alert alert-error user-actions" role="alert">{{ message }}</div>
+  }
+  @if (confirmingStatus()) {
+    <div class="confirm" role="alertdialog" aria-labelledby="status-confirm-text">
+      <p id="status-confirm-text">
+        @if (user.isActive) {
+          Khóa tài khoản <strong>{{ user.fullname }}</strong>? Người này bị chặn ở thao tác kế tiếp cho đến khi được mở khóa.
+        } @else {
+          Mở khóa tài khoản <strong>{{ user.fullname }}</strong>?
+        }
+      </p>
+      <div class="actions">
+        <button type="button" class="btn btn-sm status-confirm" [class.btn-danger-solid]="user.isActive"
+          [class.btn-primary]="!user.isActive" [disabled]="changingStatus()" (click)="confirmStatusChange()">
+          {{ changingStatus() ? 'Đang xử lý...' : 'Xác nhận' }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm status-cancel" [disabled]="changingStatus()" (click)="cancelStatusChange()">Hủy</button>
+      </div>
+    </div>
+  }
   <header class="page-head">
     <h1 class="page-title">{{ user.fullname }}</h1>
     <div class="chips">
-      <span class="chip chip-wrap">{{ user.role.name }}</span>
-      <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
+      <span class="chip chip-wrap chip-even">{{ user.role.code | roleLabel: user.role.name }}</span>
+      <span class="chip chip-even" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
         {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
       </span>
     </div>

@@ -9,6 +9,7 @@ import { visibleNavItems } from '../../core/navigation/nav-items';
 import { NotificationService } from '../../core/notify/notification.service';
 import { ThemeService } from '../../core/theme/theme.service';
 import { Icon } from '../../shared/icon/icon';
+import { RoleLabelPipe } from '../../shared/role-label.pipe';
 
 /**
  * Khung chung cho mọi trang sau đăng nhập: header trên cùng, menu bên trái (cố định từ 1024px,
@@ -16,7 +17,7 @@ import { Icon } from '../../shared/icon/icon';
  */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, RoleLabelPipe],
   templateUrl: './app-shell.html',
   styleUrl: './app-shell.css',
 })

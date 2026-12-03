@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.carrental.car_rental_backend.account.dto.CreateUserRequestDTO;
+import com.carrental.car_rental_backend.account.dto.RoleSummaryDTO;
 import com.carrental.car_rental_backend.account.dto.SuperAdminCreateUserRequestDTO;
 import com.carrental.car_rental_backend.account.dto.SuperAdminUserLookupResponseDTO;
 import com.carrental.car_rental_backend.account.dto.UpdateUserRequestDTO;
@@ -33,4 +34,6 @@ public interface UserService {
     void changeUserStatus (UUID userId, Boolean isActive);
 
     void resetPassword (UUID userId, String newPassword);
+
+    List<RoleSummaryDTO> getAssignableRoles();
 }

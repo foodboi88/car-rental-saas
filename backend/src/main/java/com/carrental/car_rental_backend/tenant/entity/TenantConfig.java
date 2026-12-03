@@ -11,6 +11,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -37,6 +38,11 @@ public class TenantConfig {
 
   @Column(name = "default_commission_rate", precision = 5, scale = 2)
   private BigDecimal defaultCommissionRate;
+
+  // Không gán mặc định: id tự gán nên save() dựa vào version == null để biết đây là bản ghi mới.
+  @Version
+  @Column(name = "version", nullable = false)
+  private Long version;
 
   @CreationTimestamp
   @Column(name = "created_at")

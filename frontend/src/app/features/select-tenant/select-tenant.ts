@@ -8,10 +8,11 @@ import { AuthService } from '../../core/auth/auth.service';
 import { TenantSummary } from '../../core/models/auth.models';
 import { Icon } from '../../shared/icon/icon';
 import { ThemeToggle } from '../../shared/theme-toggle/theme-toggle';
+import { RoleLabelPipe } from '../../shared/role-label.pipe';
 
 @Component({
   selector: 'app-select-tenant',
-  imports: [Icon, ThemeToggle],
+  imports: [Icon, ThemeToggle, RoleLabelPipe],
   templateUrl: './select-tenant.html',
 })
 export class SelectTenant {

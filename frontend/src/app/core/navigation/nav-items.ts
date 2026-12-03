@@ -1,6 +1,6 @@
 import { SUPER_ADMIN_ROLE, UserInfo } from '../models/auth.models';
 import { BRANCH_MANAGE_PERMISSION } from '../models/branch.models';
-import { ACCOUNT_MANAGE_PERMISSION } from '../models/tenant-user.models';
+import { ACCOUNT_MANAGE_PERMISSION, TENANT_ADMIN_ROLE } from '../models/tenant-user.models';
 import { IconName } from '../../shared/icon/icon-paths';
 
 export interface NavItem {
@@ -11,6 +11,8 @@ export interface NavItem {
   /** Mã quyền cần có (lấy từ `permissions` của phiên). Không ghi thì ai cũng thấy. */
   permission?: string;
   superAdminOnly?: boolean;
+  /** Chỉ chủ nhà xe thấy. */
+  tenantOwnerOnly?: boolean;
   /** Mục của chính tài khoản (không theo quyền nhà xe): Super Admin và người dùng nhà xe đều thấy. */
   everyone?: boolean;
 }
@@ -21,6 +23,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Nhà xe', icon: 'building', path: '/tenants', superAdminOnly: true },
   { label: 'Chi nhánh', icon: 'branch', path: '/branches', permission: BRANCH_MANAGE_PERMISSION },
   { label: 'Người dùng', icon: 'users', path: '/users', permission: ACCOUNT_MANAGE_PERMISSION },
+  { label: 'Cấu hình', icon: 'settings', path: '/tenant-config', tenantOwnerOnly: true },
   { label: 'Xe', icon: 'car', permission: 'vehicle:read' },
   { label: 'Khách hàng', icon: 'user', permission: 'booking:read' },
   { label: 'Đơn thuê', icon: 'calendar', permission: 'booking:read' },
@@ -37,6 +40,7 @@ export function visibleNavItems(user: UserInfo | null): NavItem[] {
   return NAV_ITEMS.filter((item) => {
     if (item.everyone) return true;
     if (item.superAdminOnly) return isSuperAdmin;
+    if (item.tenantOwnerOnly) return user.roleCode === TENANT_ADMIN_ROLE;
     if (!item.permission) return true;
     return !isSuperAdmin && granted.has(item.permission);
   });
