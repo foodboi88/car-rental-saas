@@ -32,6 +32,7 @@ import com.carrental.car_rental_backend.account.repository.UserRepository;
 import com.carrental.car_rental_backend.account.repository.UserTenantRepository;
 import com.carrental.car_rental_backend.auth.dto.response.BranchSummaryDTO;
 import com.carrental.car_rental_backend.branch.repository.BranchRepository;
+import com.carrental.car_rental_backend.common.constant.RoleConstant;
 import com.carrental.car_rental_backend.common.enums.user_branch_status.UserBranchStatus;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
@@ -86,7 +87,7 @@ public class UserServiceImpl implements UserService  {
         return userOptionResDTO;
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(readOnly = true)
     @Override 
     public Page<SuperAdminUserLookupResponseDTO> searchUsersForSuperAdmin(String keyword, Pageable pageable){
         String normalizedKeyword = this.normalizeKeyword(keyword);
@@ -160,9 +161,7 @@ public class UserServiceImpl implements UserService  {
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
 
-        Role existRole = this.roleRepository.findByIdAndTenantId(request.getRoleId(), tenantId).orElseThrow(() ->
-            new AppException(ErrorCode.BAD_REQUEST)
-        );
+        Role existRole = this.getAndValidateAssignableRole(request.getRoleId(), tenantId);
 
         Optional<User> userOpt = this.userRepository.findByEmailIgnoreCase(request.getEmail().trim());
         if(userOpt.isPresent()){
@@ -264,6 +263,7 @@ public class UserServiceImpl implements UserService  {
         UserTenant userTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
             new AppException(ErrorCode.BAD_REQUEST)
         );
+        this.ensureTargetNotTenantAdmin(userTenant.getRoleId(), tenantId);
 
         User user = this.userRepository.findById(userId).orElseThrow(() ->
             new AppException(ErrorCode.BAD_REQUEST)
@@ -274,10 +274,7 @@ public class UserServiceImpl implements UserService  {
             throw new AppException(ErrorCode.INTERNAL_SERVER_ERROR);
         }
 
-        Role role = this.roleRepository.findByIdAndTenantId(request.getRoleId(), tenantId).orElseThrow(() ->
-            new AppException(ErrorCode.BAD_REQUEST)
-        );
-
+        Role role = this.getAndValidateAssignableRole(request.getRoleId(), tenantId);
         if (request.getBranchIds() != null && !request.getBranchIds().isEmpty()) {
             Set<UUID> uniqueBranchIds = new HashSet<>(request.getBranchIds());
             long validCount = this.branchRepository.countByIdInAndTenantId(request.getBranchIds(), tenantId);
@@ -364,10 +361,10 @@ public class UserServiceImpl implements UserService  {
             throw new AppException(ErrorCode.BAD_REQUEST, "Không thể tự vô hiệu hóa tài khoản của chính mình");
         }
 
-        boolean exiestUserTenant = this.userTenantRepository.existsByUserIdAndTenantId(userId, tenantId);
-        if(!exiestUserTenant){
-            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy nhân viên trong nhà xe");
-        }
+        UserTenant userTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
+            new AppException(ErrorCode.BAD_REQUEST)
+        );
+        this.ensureTargetNotTenantAdmin(userTenant.getRoleId(), tenantId);
 
         User user = this.userRepository.findById(userId).orElseThrow(() -> 
             new AppException(ErrorCode.RESOURCE_NOT_FOUND)
@@ -387,10 +384,11 @@ public class UserServiceImpl implements UserService  {
         if(tenantId == null){
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
-        boolean exiestUserTenant = this.userTenantRepository.existsByUserIdAndTenantId(userId, tenantId);
-        if(!exiestUserTenant){
-            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy nhân viên trong nhà xe");
-        }
+        UserTenant exiestUserTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
+            new AppException(ErrorCode.BAD_REQUEST)
+        );
+        this.ensureTargetNotTenantAdmin(exiestUserTenant.getRoleId(), tenantId);
+        
         if(this.userTenantRepository.findByUserId(userId).size() > 1){
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
@@ -448,5 +446,24 @@ public class UserServiceImpl implements UserService  {
             .phone(savedUser.getPhone())
             .createdAt(savedUser.getCreatedAt())
             .avatarUrl(savedUser.getAvatarUrl()).build();
+    }
+
+    private Role getAndValidateAssignableRole(UUID roleId, UUID tenantId){
+        Role role = this.roleRepository.findByIdAndTenantId(roleId, tenantId).orElseThrow(() -> 
+            new AppException(ErrorCode.BAD_REQUEST)
+        );
+        if(RoleConstant.TENANT_ADMIN.equals(role.getCode())){
+            throw new AppException(ErrorCode.FORBIDDEN,  "Không thể gán vai trò Quản trị viên nhà xe");
+        }
+        else return role;
+    }
+
+    private void ensureTargetNotTenantAdmin(UUID currentRoleId, UUID tenantId){
+        Role role = this.roleRepository.findByIdAndTenantId(currentRoleId, tenantId).orElseThrow(() -> 
+            new AppException(ErrorCode.BAD_REQUEST)
+        );
+        if(RoleConstant.TENANT_ADMIN.equals(role.getCode())){
+            throw new AppException(ErrorCode.FORBIDDEN, "Không thể chỉnh sửa tài khoản Quản trị viên nhà xe qua chức năng này");
+        }
     }
 }
