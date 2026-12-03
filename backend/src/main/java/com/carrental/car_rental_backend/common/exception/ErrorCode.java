@@ -45,7 +45,9 @@ public enum ErrorCode {
   TENANT_NOT_FOUND("TENANT_NOT_FOUND", "Không tìm thấy nhà xe", HttpStatus.NOT_FOUND),
   METHOD_NOT_ALLOWED("ERR_405", "Phương thức HTTP không được hỗ trợ cho tài nguyên này", HttpStatus.METHOD_NOT_ALLOWED),
   UNSUPPORTED_MEDIA_TYPE("ERR_415", "Định dạng dữ liệu gửi lên (Content-Type) không được hỗ trợ", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
-  TENANT_CONTEXT_MISMATCH("TENANT_CONTEXT_MISMATCH", "Bạn đã chọn làm việc ở 1 Nhà xe khác trên 1 tab khác. Vui lòng chọn đúng tab để tiếp tục làm việc!", HttpStatus.CONFLICT);
+  TENANT_CONTEXT_MISMATCH("TENANT_CONTEXT_MISMATCH", "Bạn đã chọn làm việc ở 1 Nhà xe khác trên 1 tab khác. Vui lòng chọn đúng tab để tiếp tục làm việc!", HttpStatus.CONFLICT),
+  TENANT_CONFIG_STALE("TENANT_CONFIG_STALE", "Cấu hình đã được người khác thay đổi. Vui lòng tải lại rồi sửa lại",
+      HttpStatus.CONFLICT);
 
   private final String code;
   private final String message;
