@@ -398,14 +398,8 @@ public class UserServiceImpl implements UserService  {
         );
         this.ensureTargetNotTenantAdmin(exiestUserTenant.getRoleId(), tenantId);
         
-        if(this.userTenantRepository.findByUserId(userId).size() > 1){
-            throw new AppException(ErrorCode.BAD_REQUEST);
-        }
-        
         User user = this.userRepository.findById(userId).orElseThrow(() -> new AppException(ErrorCode.BAD_REQUEST));
-        if(Boolean.TRUE.equals(user.getIsSuperAdmin())){
-            throw new AppException(ErrorCode.BAD_REQUEST);
-        }
+        this.ensureUserModifiableByTenant(user);
         user.setPasswordHash(this.passwordEncoder.encode(newPassword));
         user.setCurrentSessionId(null);
         this.userRepository.save(user);
