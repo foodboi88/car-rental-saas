@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { adminEmailCheck, apiOk, tenant, tenantAdmin, tenantPage } from '../../core/testing/tenant-fixtures';
+import { PageResponse } from '../../core/models/api.models';
+import { Tenant, TenantDetail } from '../../core/models/tenant.models';
+import { apiOk, tenant, tenantDetail, tenantPage } from '../../core/testing/tenant-fixtures';
 import { TENANTS_API, TenantService } from './tenant.service';
 
 describe('TenantService', () => {
@@ -27,95 +29,74 @@ describe('TenantService', () => {
   });
 
   it('should_send_trimmed_keyword_and_status_filter_including_false', () => {
-    service.list({ keyword: ' binh ', isActive: false, page: 2, size: 10 }).subscribe();
+    service.list({ keyword: ' An ', isActive: false, page: 2, size: 10 }).subscribe();
 
     const request = http.expectOne((r) => r.url === TENANTS_API);
-    expect(request.request.params.get('keyword')).toBe('binh');
+    expect(request.request.params.get('keyword')).toBe('An');
     expect(request.request.params.get('isActive')).toBe('false');
     expect(request.request.params.get('page')).toBe('2');
     request.flush(apiOk(tenantPage([])));
   });
 
-  it('should_unwrap_data_from_the_api_response', () => {
-    let result: unknown;
-    service.get('tenant-1').subscribe((value) => (result = value));
+  it('should_return_the_page_response_unwrapped', () => {
+    let result: PageResponse<Tenant> | undefined;
+    service.list({ keyword: '', isActive: null, page: 0, size: 10 }).subscribe((page) => (result = page));
 
-    http.expectOne(`${TENANTS_API}/tenant-1`).flush(apiOk(tenant()));
+    http.expectOne((r) => r.url === TENANTS_API).flush(apiOk(tenantPage([tenant()])));
 
-    expect(result).toEqual(tenant());
+    expect(result?.items[0].name).toBe('Bình An Car');
   });
 
-  it('should_post_the_create_request_to_the_collection', () => {
-    const body = { name: 'A', domain: 'a', planTier: 'FREE' as const, admins: [{ email: 'a@a.vn' }] };
-    service.create(body).subscribe();
+  it('should_return_tenant_and_admins_for_the_detail', () => {
+    let result: TenantDetail | undefined;
+    service.get('t1').subscribe((detail) => (result = detail));
+
+    http.expectOne(`${TENANTS_API}/t1`).flush(apiOk(tenantDetail()));
+
+    expect(result?.tenantAdmins[0].fullName).toBe('Nguyễn Văn Bình');
+  });
+
+  it('should_post_the_create_request_as_given', () => {
+    service.create({ name: 'An Phát', domain: 'an-phat.vn', adminUserIds: ['u1'] }).subscribe();
 
     const request = http.expectOne(TENANTS_API);
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual(body);
-    request.flush(apiOk({ tenant: tenant(), admins: [] }));
-  });
-
-  it('should_put_the_update_request_to_the_tenant', () => {
-    service.update('tenant-1', { name: 'A', domain: 'a', planTier: 'PRO' }).subscribe();
-
-    const request = http.expectOne(`${TENANTS_API}/tenant-1`);
-    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ name: 'An Phát', domain: 'an-phat.vn', adminUserIds: ['u1'] });
     request.flush(apiOk(tenant()));
   });
 
-  it('should_patch_the_status_with_is_active', () => {
-    service.setActive('tenant-1', false).subscribe();
+  it('should_put_only_profile_fields_when_updating', () => {
+    service.update('t1', { name: 'An Phát', logoUrl: '', contactEmail: '', contactPhone: '' }).subscribe();
 
-    const request = http.expectOne(`${TENANTS_API}/tenant-1/status`);
+    const request = http.expectOne(`${TENANTS_API}/t1`);
+    expect(request.request.method).toBe('PUT');
+    expect(Object.keys(request.request.body).sort()).toEqual(['contactEmail', 'contactPhone', 'logoUrl', 'name']);
+    request.flush(apiOk(tenant()));
+  });
+
+  it('should_patch_the_status', () => {
+    service.setActive('t1', false).subscribe();
+
+    const request = http.expectOne(`${TENANTS_API}/t1/status`);
     expect(request.request.method).toBe('PATCH');
     expect(request.request.body).toEqual({ isActive: false });
     request.flush(apiOk(tenant({ isActive: false })));
   });
 
-  it('should_delete_the_tenant_and_complete_without_data', () => {
-    let done = false;
-    service.remove('tenant-1').subscribe(() => (done = true));
+  it('should_post_the_user_id_when_adding_an_admin', () => {
+    service.addAdmin('t1', 'u1').subscribe();
 
-    const request = http.expectOne(`${TENANTS_API}/tenant-1`);
+    const request = http.expectOne(`${TENANTS_API}/t1/admins`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ userId: 'u1' });
+    request.flush(apiOk(tenantDetail()));
+  });
+
+  it('should_delete_the_admin_membership_when_removing_an_admin', () => {
+    service.removeAdmin('t1', 'u1').subscribe();
+
+    const request = http.expectOne(`${TENANTS_API}/t1/admins/u1`);
     expect(request.request.method).toBe('DELETE');
-    request.flush({ success: true, message: 'ok' });
-
-    expect(done).toBe(true);
-  });
-
-  it('should_read_the_tenant_admins', () => {
-    let admins: unknown;
-    service.admins('tenant-1').subscribe((value) => (admins = value));
-
-    http.expectOne(`${TENANTS_API}/tenant-1/admins`).flush(apiOk([tenantAdmin()]));
-
-    expect(admins).toEqual([tenantAdmin()]);
-  });
-
-  it('should_post_the_email_in_the_body_when_looking_up_an_admin', () => {
-    service.checkAdminEmail('  Chu1@binhan.vn ', 'tenant-1').subscribe();
-
-    const request = http.expectOne(`${TENANTS_API}/admin-email-check`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ email: 'Chu1@binhan.vn', tenantId: 'tenant-1' });
-    expect(request.request.url).not.toContain('@');
-    request.flush(apiOk(adminEmailCheck()));
-  });
-
-  it('should_leave_out_the_tenant_id_when_looking_up_an_admin_for_a_new_tenant', () => {
-    service.checkAdminEmail('chu1@binhan.vn').subscribe();
-
-    const request = http.expectOne(`${TENANTS_API}/admin-email-check`);
-    expect(request.request.body).toEqual({ email: 'chu1@binhan.vn' });
-    request.flush(apiOk(adminEmailCheck()));
-  });
-
-  it('should_post_a_new_tenant_admin', () => {
-    service.addAdmin('tenant-1', { email: 'b@b.vn' }).subscribe();
-
-    const request = http.expectOne(`${TENANTS_API}/tenant-1/admins`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ email: 'b@b.vn' });
-    request.flush(apiOk({ email: 'b@b.vn', accountCreated: false }));
+    request.flush(apiOk(tenantDetail()));
   });
 });

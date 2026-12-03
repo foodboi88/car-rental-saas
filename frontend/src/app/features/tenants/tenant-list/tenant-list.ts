@@ -5,11 +5,14 @@ import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { toApiError } from '../../../core/auth/api-error';
-import { TenantPage } from '../../../core/models/tenant.models';
+import { PageResponse } from '../../../core/models/api.models';
+import { Tenant } from '../../../core/models/tenant.models';
 import { Icon } from '../../../shared/icon/icon';
 import { TenantService } from '../tenant.service';
 
 const PAGE_SIZE = 10;
+/** Số dòng giả hiện trong lúc tải lần đầu. */
+const SKELETON_ROWS = [1, 2, 3, 4];
 
 type StatusFilter = 'all' | 'active' | 'locked';
 
@@ -25,18 +28,19 @@ export class TenantList {
   private readonly tenants = inject(TenantService);
   private request: Subscription | null = null;
 
+  protected readonly skeletonRows = SKELETON_ROWS;
+
   readonly keyword = signal('');
   readonly status = signal<StatusFilter>('all');
   readonly page = signal(0);
-  readonly result = signal<TenantPage | null>(null);
+  readonly result = signal<PageResponse<Tenant> | null>(null);
   readonly loading = signal(false);
   readonly errorMessage = signal<string | null>(null);
 
   /** Tìm kiếm hoặc lọc có hiệu lực, để phân biệt "chưa có nhà xe nào" với "không tìm thấy". */
   readonly filtered = computed(() => this.keyword().trim() !== '' || this.status() !== 'all');
-  readonly pageInfo = computed(() => this.result()?.page ?? null);
   readonly hasPrevious = computed(() => this.page() > 0);
-  readonly hasNext = computed(() => this.page() + 1 < (this.pageInfo()?.totalPages ?? 0));
+  readonly hasNext = computed(() => this.result()?.isLast === false);
 
   constructor() {
     this.load();

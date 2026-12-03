@@ -39,7 +39,7 @@ describe('TenantList', () => {
     const rows = root.querySelectorAll('.row');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('Bình An Car');
-    expect(rows[0].textContent).toContain('BASIC');
+    expect(rows[0].textContent).toContain('FREE');
     expect(rows[0].textContent).toContain('Hoạt động');
     expect(rows[1].textContent).toContain('Đã khóa');
   });
@@ -54,12 +54,32 @@ describe('TenantList', () => {
     await render(tenantPage([]));
 
     expect(root.querySelector('.empty')?.textContent).toContain('Chưa có nhà xe nào');
+    expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/tenants/new');
+  });
+
+  it('should_drop_an_older_response_that_arrives_after_a_newer_search', async () => {
+    await render();
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+
+    input.value = 'a';
+    input.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    const older = listRequest();
+    input.value = 'an';
+    input.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    const newer = listRequest();
+
+    expect(older.cancelled).toBe(true);
+    newer.flush(apiOk(tenantPage([tenant({ name: 'An Phát' })])));
+    await fixture.whenStable();
+    expect(root.querySelector('.row')?.textContent).toContain('An Phát');
   });
 
   it('should_filter_by_status_and_go_back_to_the_first_page', async () => {
-    await render(tenantPage([tenant()], { number: 0, totalPages: 3, totalElements: 25 }));
+    await render(tenantPage([tenant()], { pageNumber: 0, totalPages: 3, totalElements: 25, isLast: false }));
     button('Sau').click();
-    listRequest().flush(apiOk(tenantPage([tenant()], { number: 1, totalPages: 3, totalElements: 25 })));
+    listRequest().flush(apiOk(tenantPage([tenant()], { pageNumber: 1, totalPages: 3, totalElements: 25, isLast: false })));
     await fixture.whenStable();
 
     const select = root.querySelector<HTMLSelectElement>('select')!;
@@ -88,14 +108,14 @@ describe('TenantList', () => {
   });
 
   it('should_move_between_pages_and_disable_the_buttons_at_both_ends', async () => {
-    await render(tenantPage([tenant()], { number: 0, totalPages: 2, totalElements: 12 }));
+    await render(tenantPage([tenant()], { pageNumber: 0, totalPages: 2, totalElements: 12, isLast: false }));
     expect(button('Trước').disabled).toBe(true);
     expect(root.querySelector('.pager')?.textContent).toContain('Trang 1/2');
 
     button('Sau').click();
     const request = listRequest();
     expect(request.request.params.get('page')).toBe('1');
-    request.flush(apiOk(tenantPage([tenant()], { number: 1, totalPages: 2, totalElements: 12 })));
+    request.flush(apiOk(tenantPage([tenant()], { pageNumber: 1, totalPages: 2, totalElements: 12, isLast: true })));
     await fixture.whenStable();
 
     expect(button('Sau').disabled).toBe(true);

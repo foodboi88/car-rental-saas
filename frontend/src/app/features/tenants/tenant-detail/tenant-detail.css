@@ -42,19 +42,6 @@
   overflow-wrap: anywhere;
 }
 
-.settings {
-  margin: 8px 0 0;
-  padding: 12px;
-  overflow-x: auto;
-  border-radius: var(--radius);
-  background: var(--chip-muted-bg);
-  font-size: 0.875rem;
-}
-
-summary {
-  cursor: pointer;
-  font-weight: 500;
-}
 
 .section-head {
   display: flex;
@@ -119,4 +106,18 @@ summary {
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
+}
+
+.picker-box {
+  padding: 14px;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.admin-side .btn {
+  min-height: 44px;
+}
+
+.skeleton-block {
+  height: 240px;
 }

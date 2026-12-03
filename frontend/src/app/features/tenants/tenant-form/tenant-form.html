@@ -5,7 +5,9 @@
 <div class="page-head">
   <h1 class="page-title">{{ title }}</h1>
   @if (!isEdit) {
-    <p class="muted">Tạo nhà xe cùng cấu hình vận hành mặc định, 3 nhóm quyền và ít nhất một chủ nhà xe.</p>
+    <p class="muted">Nhà xe mới dùng gói FREE, cấu hình vận hành mặc định, 3 vai trò có sẵn và ít nhất một chủ nhà xe.</p>
+  } @else {
+    <p class="muted">Chỉ sửa được tên, logo và thông tin liên hệ. Khóa hoặc mở nhà xe ở trang chi tiết.</p>
   }
 </div>
 
@@ -14,7 +16,9 @@
 }
 
 @if (loading()) {
-  <p class="empty" role="status">Đang tải...</p>
+  <div class="panel panel-pad" role="status" aria-label="Đang tải nhà xe">
+    <span class="skeleton skeleton-block"></span>
+  </div>
 } @else if (!loadFailed()) {
   <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <section class="panel panel-pad" aria-label="Thông tin nhà xe">
@@ -32,20 +36,20 @@
         <div class="field">
           <label for="domain">Domain</label>
           <input id="domain" class="input" formControlName="domain" autocomplete="off" autocapitalize="none"
-            placeholder="vi-du-binhan-car"
+            placeholder="binhan-car.vn"
             [attr.aria-invalid]="error('domain', form.controls.domain) ? 'true' : null" />
           @if (error('domain', form.controls.domain); as message) {
             <span class="field-error">{{ message }}</span>
+          } @else if (isEdit) {
+            <span class="hint">Domain không đổi được sau khi tạo.</span>
+          } @else {
+            <span class="hint">Tự chuyển sang chữ thường khi lưu.</span>
           }
         </div>
 
         <div class="field">
-          <label for="planTier">Gói dịch vụ</label>
-          <select id="planTier" class="input" formControlName="planTier">
-            @for (tier of planTiers; track tier) {
-              <option [value]="tier">{{ tier }}</option>
-            }
-          </select>
+          <span class="field-label">Gói dịch vụ</span>
+          <span class="readonly"><span class="chip chip-muted">{{ planTier() }}</span></span>
         </div>
 
         <div class="field">
@@ -82,71 +86,31 @@
     @if (!isEdit) {
       <section class="panel panel-pad" aria-label="Chủ nhà xe">
         <div>
-          <h2 class="section-title">Chủ nhà xe</h2>
-          <p class="hint">Nhập email trước, hệ thống tự kiểm tra email đã có tài khoản chưa để hiện đúng các ô cần nhập.</p>
+          <h2 class="section-title">Chủ nhà xe ({{ selectedAdmins().length }})</h2>
+          <p class="hint">Tìm tài khoản có sẵn, hoặc tạo tài khoản mới nếu chủ nhà xe chưa có.</p>
         </div>
 
-        <div formArrayName="admins" class="stack">
-          @for (admin of admins.controls; track admin; let i = $index) {
-            <div class="admin" [formGroupName]="i">
-              <div class="admin-head">
-                <strong>Chủ nhà xe {{ i + 1 }}</strong>
-                @if (canRemoveAdmin()) {
-                  <button type="button" class="btn btn-ghost btn-sm" (click)="removeAdmin(i)">
-                    <app-icon name="trash" />Bỏ
-                  </button>
-                }
-              </div>
-              <div class="form-grid">
-                <div class="field field-wide">
-                  <label [for]="'admin-email-' + i">Email</label>
-                  <input [id]="'admin-email-' + i" class="input" type="email" inputmode="email" formControlName="email"
-                    autocomplete="off" autocapitalize="none"
-                    (input)="onAdminEmailInput(admin)" (blur)="checkAdmin(admin)"
-                    [attr.aria-invalid]="error('admins[' + i + '].email', $any(admin).controls.email) || duplicateOf(admin) || emailCheckOf(admin).status() === 'blocked' ? 'true' : null" />
-                  @if (error('admins[' + i + '].email', $any(admin).controls.email); as message) {
-                    <span class="field-error">{{ message }}</span>
-                  } @else if (duplicateOf(admin); as position) {
-                    <span class="field-error" role="alert">Email này đã nhập ở chủ nhà xe số {{ position }}</span>
-                  } @else {
-                    <app-admin-email-check-note [emailCheck]="emailCheckOf(admin)" />
-                  }
-                </div>
-                @if (emailCheckOf(admin).needsAccountDetails()) {
-                  <div class="field">
-                    <label [for]="'admin-name-' + i">Họ tên</label>
-                    <input [id]="'admin-name-' + i" class="input" formControlName="fullName" autocomplete="off"
-                      [attr.aria-invalid]="error('admins[' + i + '].fullName', $any(admin).controls.fullName) ? 'true' : null" />
-                    @if (error('admins[' + i + '].fullName', $any(admin).controls.fullName); as message) {
-                      <span class="field-error">{{ message }}</span>
-                    }
-                  </div>
-                  <div class="field">
-                    <label [for]="'admin-password-' + i">Mật khẩu</label>
-                    <input [id]="'admin-password-' + i" class="input" type="password" formControlName="password"
-                      autocomplete="new-password"
-                      [attr.aria-invalid]="error('admins[' + i + '].password', $any(admin).controls.password) ? 'true' : null" />
-                    @if (error('admins[' + i + '].password', $any(admin).controls.password); as message) {
-                      <span class="field-error">{{ message }}</span>
-                    }
-                  </div>
-                }
-              </div>
-            </div>
-          }
-        </div>
+        @if (selectedAdmins().length) {
+          <ul class="selected">
+            @for (admin of selectedAdmins(); track admin.id) {
+              <li>
+                <span class="selected-main">
+                  <span class="selected-name">{{ admin.fullname }}</span>
+                  <span class="muted">{{ admin.email }}</span>
+                </span>
+                <button type="button" class="btn btn-ghost btn-sm" [attr.aria-label]="'Bỏ ' + admin.email"
+                  (click)="removeAdmin(admin.id)">
+                  <app-icon name="close" />Bỏ
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (adminsError(); as message) {
+          <span class="field-error" role="alert">{{ message }}</span>
+        }
 
-        <div>
-          <button type="button" class="btn btn-ghost btn-sm" (click)="addAdmin()" [disabled]="!canAddAdmin()">
-            <app-icon name="plus" />Thêm chủ nhà xe
-          </button>
-          @if (!canAddAdmin()) {
-            <span class="hint">Tối đa {{ maxAdmins }} chủ nhà xe mỗi lần tạo.</span>
-          }
-          @if (adminsError(); as message) {
-            <span class="field-error" role="alert">{{ message }}</span>
-          }
-        </div>
+        <app-user-picker [excludeUserIds]="selectedAdminIds()" (picked)="addAdmin($event)" />
       </section>
     }
 

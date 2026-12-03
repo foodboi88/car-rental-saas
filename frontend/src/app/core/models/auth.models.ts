@@ -1,8 +1,5 @@
 /** Kiểu dữ liệu khớp với DTO của backend (`/api/v1/auth`). */
 
-// Giữ đường import cũ cho tới khi các module chuyển sang `api.models.ts` (plan T19).
-export type { ApiFailure, ApiSuccess } from './api.models';
-
 export interface BranchSummary {
   branchId: string;
   branchName: string;
