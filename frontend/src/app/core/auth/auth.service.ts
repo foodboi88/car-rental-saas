@@ -1,13 +1,17 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { EMPTY, Observable, Subject, catchError, defer, filter, finalize, map, of, shareReplay, takeUntil, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, defer, filter, finalize, map, of, shareReplay, takeUntil, tap, TimeoutError, timeout } from 'rxjs';
 
 import { ApiSuccess } from '../models/api.models';
-import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext, TenantSummary } from '../models/auth.models';
+import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext, TenantSummary, LogoutReason } from '../models/auth.models';
 import { Branch } from '../models/branch.models';
 import { NotificationService } from '../notify/notification.service';
+import { toApiError } from './api-error';
+import { resolveAuthErrorAction } from './auth-error-policy';
 
 export const AUTH_API = '/api/v1/auth';
+/** Quá thời gian này khi mở trang thì bỏ qua khôi phục phiên và hiện màn đăng nhập. */
+export const RESTORE_TIMEOUT_MS = 8000;
 /** Danh sách nhà xe của tab (không chứa token), để còn "Đổi nhà xe" sau khi tải lại trang. */
 export const TENANTS_STORAGE_KEY = 'car-rental.tenants';
 
@@ -31,6 +35,11 @@ export class AuthService {
   private readonly logoutStarted = new Subject<void>();
   /** Tăng mỗi khi tab tự đổi phiên (đăng nhập, chọn nhà xe, chọn chi nhánh, xóa phiên). */
   private generation = 0;
+  /** Tăng mỗi khi màn chi nhánh cập nhật danh sách chi nhánh trong phiên. */
+  private branchRevision = 0;
+  private readonly restoreFailureState = signal<LogoutReason | null>(null);
+  /** Lý do không khôi phục được phiên khi tải trang, để màn đăng nhập giải thích. */
+  readonly restoreFailure = this.restoreFailureState.asReadonly();
 
   private readonly sessionState = signal<AuthSession | null>(null);
   private readonly tabContextState = signal<TabContext | null>(null);
@@ -71,6 +80,7 @@ export class AuthService {
       : existing
         ? assigned.map((item) => item.branchId === branch.id ? summary : item)
         : [...assigned, summary];
+    this.branchRevision++;
 
     this.sessionState.set({ ...session, user: { ...session.user, assignedBranches } });
   }
@@ -97,8 +107,9 @@ export class AuthService {
   refresh(): Observable<RefreshResult> {
     if (!this.refreshInFlight$) {
       const startedAt = this.generation;
+      const revision = this.branchRevision;
       this.refreshInFlight$ = this.http.post<ApiSuccess<AuthPayload>>(`${AUTH_API}/refresh-token`, {}).pipe(
-        map((response) => this.acceptRefresh(response.data, startedAt)),
+        map((response) => this.acceptRefresh(response.data, startedAt, revision)),
         finalize(() => (this.refreshInFlight$ = null)),
         shareReplay({ bufferSize: 1, refCount: false }),
       );
@@ -109,8 +120,14 @@ export class AuthService {
   /** Khôi phục phiên khi tải lại trang. Chưa có cookie hợp lệ là chuyện bình thường, nên không báo lỗi. */
   restoreSession(): Observable<boolean> {
     return this.refresh().pipe(
+      timeout(RESTORE_TIMEOUT_MS),
       map((result) => !result.contextChanged && !result.discarded),
-      catchError(() => of(false)),
+      catchError((error: unknown) => {
+        // Kết quả về sau khi đã bỏ cuộc không được tự dựng lại phiên.
+        if (error instanceof TimeoutError) this.generation++;
+        this.restoreFailureState.set(restoreFailureOf(error));
+        return of(false);
+      }),
     );
   }
 
@@ -161,12 +178,15 @@ export class AuthService {
           if (path === 'login') forgetTenants();
           this.apply(payload);
           this.tabContextState.set(contextOf(payload));
+          // Tab vừa tự chọn ngữ cảnh mới nên đã khớp lại với phiên.
+          this.notifications.clearTabMismatch();
+          this.restoreFailureState.set(null);
         }),
       );
     });
   }
 
-  private acceptRefresh(payload: AuthPayload, startedAt: number): RefreshResult {
+  private acceptRefresh(payload: AuthPayload, startedAt: number, revision: number): RefreshResult {
     if (startedAt !== this.generation) {
       return { payload, contextChanged: false, discarded: true };
     }
@@ -182,8 +202,15 @@ export class AuthService {
       return { payload, contextChanged: true, discarded: false };
     }
 
-    this.apply(payload);
+    this.apply(this.keepNewerBranches(payload, revision));
     return { payload, contextChanged: false, discarded: false };
+  }
+
+  /** Refresh bắt đầu trước khi chi nhánh được cập nhật thì mang danh sách cũ: giữ danh sách đang có. */
+  private keepNewerBranches(payload: AuthPayload, revision: number): AuthPayload {
+    const current = this.sessionState();
+    if (!current || revision === this.branchRevision) return payload;
+    return { ...payload, user: { ...payload.user, assignedBranches: current.user.assignedBranches } };
   }
 
   private apply(payload: AuthPayload): void {
@@ -232,6 +259,13 @@ function forgetTenants(): void {
   } catch {
     return;
   }
+}
+
+/** Chỉ giải thích các lý do người dùng cần biết; chưa có cookie hay hết hạn thì im lặng. */
+function restoreFailureOf(error: unknown): LogoutReason | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const action = resolveAuthErrorAction(error.status, toApiError(error).code, 'refresh');
+  return action.kind === 'logout' && action.reason !== 'expired' ? action.reason : null;
 }
 
 function contextOf(payload: AuthPayload): TabContext {

@@ -129,4 +129,6 @@
     <p>Không tìm thấy nhà xe. Có thể đường dẫn sai.</p>
     <a class="btn btn-primary" routerLink="/tenants">Về danh sách nhà xe</a>
   </div>
+} @else {
+  <button type="button" class="btn btn-ghost" (click)="retry()"><app-icon name="refresh" />Thử lại</button>
 }

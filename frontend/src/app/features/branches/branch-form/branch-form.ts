@@ -5,8 +5,9 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { toApiError } from '../../../core/auth/api-error';
 import { AuthService } from '../../../core/auth/auth.service';
-import { CreateBranchRequest } from '../../../core/models/branch.models';
+import { CreateBranchRequest, branchQuotaHint } from '../../../core/models/branch.models';
 import { NotificationService } from '../../../core/notify/notification.service';
+import { trimmedPattern } from '../../../core/validators';
 import { BranchService } from '../branch.service';
 
 type BranchField = keyof CreateBranchRequest;
@@ -29,7 +30,7 @@ export class BranchForm {
   readonly form = inject(NonNullableFormBuilder).group({
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(255)]],
     address: ['', Validators.maxLength(500)],
-    phone: ['', Validators.pattern(PHONE_PATTERN)],
+    phone: ['', trimmedPattern(PHONE_PATTERN)],
     email: ['', [Validators.email, Validators.maxLength(255)]],
   });
 
@@ -121,7 +122,7 @@ export class BranchForm {
       error: (error: unknown) => {
         const apiError = toApiError(error);
         this.serverFields.set(apiError.fields);
-        if (!Object.keys(apiError.fields).length) this.errorMessage.set(apiError.message);
+        if (!Object.keys(apiError.fields).length) this.errorMessage.set(this.branchId ? apiError.message : branchQuotaHint(apiError.code, apiError.message));
         const staleVersion = apiError.code === 'ERR_400' &&
           apiError.message.startsWith('Dữ liệu chi nhánh đã bị thay đổi');
         if (this.branchId && staleVersion) this.stale.set(true);

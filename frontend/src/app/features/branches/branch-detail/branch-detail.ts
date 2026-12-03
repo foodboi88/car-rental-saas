@@ -7,7 +7,7 @@ import { finalize } from 'rxjs';
 import { toApiError } from '../../../core/auth/api-error';
 import { nextRouteFor, ROUTES } from '../../../core/auth/auth-routing';
 import { AuthService } from '../../../core/auth/auth.service';
-import { Branch } from '../../../core/models/branch.models';
+import { Branch, branchQuotaHint } from '../../../core/models/branch.models';
 import { BranchService } from '../branch.service';
 
 type BranchAction = 'pause' | 'activate' | 'remove';
@@ -37,6 +37,8 @@ export class BranchDetail {
     return user?.activeBranchId === this.branchId &&
       (this.detail()?.isActive === false || !user.assignedBranches?.some((item) => item.branchId === this.branchId));
   });
+  /** Đang làm việc tại chính chi nhánh này: ngừng nó sẽ mất phiên ở lần làm mới sau nếu không đổi chi nhánh. */
+  readonly isActiveBranch = computed(() => this.auth.user()?.activeBranchId === this.branchId);
   protected readonly canChangeBranch = this.auth.canChangeBranch;
   protected readonly selectBranchPath = ROUTES.selectBranch;
 
@@ -88,7 +90,8 @@ export class BranchDetail {
       error: (error: unknown) => {
         this.saving.set(false);
         this.pending.set(null);
-        this.errorMessage.set(toApiError(error).message);
+        const apiError = toApiError(error);
+        this.errorMessage.set(action === 'activate' ? branchQuotaHint(apiError.code, apiError.message) : apiError.message);
       },
     });
   }

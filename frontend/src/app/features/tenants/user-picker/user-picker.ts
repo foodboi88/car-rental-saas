@@ -5,6 +5,7 @@ import { EMPTY, Subject, Subscription, catchError, distinctUntilChanged, switchM
 
 import { toApiError } from '../../../core/auth/api-error';
 import { PASSWORD_MAX, PASSWORD_MIN, SuperAdminUser, VN_PHONE_PATTERN } from '../../../core/models/user.models';
+import { trimmedPattern } from '../../../core/validators';
 import { Icon } from '../../../shared/icon/icon';
 import { SuperAdminUserService } from '../super-admin-user.service';
 import { trimmedEmail } from '../tenant-validators';
@@ -57,8 +58,8 @@ export class UserPicker {
 
   readonly createForm = this.formBuilder.group({
     email: ['', [Validators.required, trimmedEmail]],
-    fullname: ['', [Validators.required, Validators.maxLength(255)]],
-    phone: ['', [Validators.pattern(VN_PHONE_PATTERN)]],
+    fullname: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(255)]],
+    phone: ['', [trimmedPattern(VN_PHONE_PATTERN)]],
     password: ['', [Validators.required, Validators.minLength(PASSWORD_MIN), Validators.maxLength(PASSWORD_MAX)]],
   });
 
@@ -145,7 +146,7 @@ export class UserPicker {
     if (control.touched && control.invalid) {
       if (control.hasError('required')) return 'Không được để trống';
       if (control.hasError('email')) return 'Email không đúng định dạng';
-      if (control.hasError('pattern')) return 'Số điện thoại gồm 10 số, bắt đầu bằng 0 hoặc +84';
+      if (control.hasError('pattern')) return name === 'phone' ? 'Số điện thoại gồm 10 số, bắt đầu bằng 0 hoặc +84' : 'Không được để trống';
       if (control.hasError('minlength')) return `Tối thiểu ${PASSWORD_MIN} ký tự`;
       if (control.hasError('maxlength')) return `Tối đa ${control.getError('maxlength').requiredLength} ký tự`;
     }

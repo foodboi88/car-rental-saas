@@ -64,7 +64,7 @@ export class Login {
   protected readonly demoPassword = typeof CAR_RENTAL_DEMO_PASSWORD === 'string' ? CAR_RENTAL_DEMO_PASSWORD : '';
   readonly demoAccounts = isDevMode() ? DEMO_ACCOUNTS : [];
   readonly notice = computed(() => {
-    const reason = this.route.snapshot.queryParamMap.get('reason');
+    const reason = this.route.snapshot.queryParamMap.get('reason') ?? this.auth.restoreFailure();
     return reason && reason in LOGOUT_REASON_MESSAGES ? LOGOUT_REASON_MESSAGES[reason as LogoutReason] : null;
   });
 

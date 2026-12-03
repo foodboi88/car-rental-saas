@@ -117,6 +117,12 @@ export class TenantDetail {
     }
   }
 
+  retry(): void {
+    this.errorMessage.set(null);
+    this.loading.set(true);
+    this.load();
+  }
+
   private load(): void {
     this.tenants.get(this.tenantId).subscribe({
       next: (detail) => {

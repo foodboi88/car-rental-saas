@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { RefreshResult, UserInfo } from '../models/auth.models';
 import { NotificationService } from '../notify/notification.service';
 import { authPayload, BRANCH_1, BRANCH_2, failure, success, TENANT_A, TENANT_B } from '../testing/auth-fixtures';
-import { AUTH_API, AuthService, TENANTS_STORAGE_KEY } from './auth.service';
+import { AUTH_API, AuthService, TENANTS_STORAGE_KEY, RESTORE_TIMEOUT_MS } from './auth.service';
 
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
 
@@ -381,6 +381,55 @@ describe('AuthService', () => {
       expect(auth.availableTenants()).toEqual([]);
       expect(auth.tabContext()).toBeNull();
       expect(notifications.tabMismatch()).toBe(false);
+    });
+  });
+
+  describe('lỗi phát hiện khi review', () => {
+    it('should_clear_the_tab_mismatch_after_the_tab_switches_branch_itself', () => {
+      loginAs({ id: 'u1', tenantId: 'A' });
+      const notifications = TestBed.inject(NotificationService);
+      notifications.raiseTabMismatch();
+
+      auth.switchBranch('b1').subscribe();
+      http
+        .expectOne(`${AUTH_API}/switch-branch`)
+        .flush(success(authPayload({ user: { id: 'u1', tenantId: 'A', activeBranchId: 'b1' } })));
+
+      expect(notifications.tabMismatch()).toBe(false);
+    });
+
+    it('should_remember_why_the_session_could_not_be_restored', () => {
+      auth.restoreSession().subscribe();
+      http.expectOne(`${AUTH_API}/refresh-token`).flush(failure('AUTH_SESSION_REVOKED', 'x'), UNAUTHORIZED);
+
+      expect(auth.restoreFailure()).toBe('revoked');
+    });
+
+    it('should_give_up_restoring_after_the_timeout_and_ignore_a_late_answer', () => {
+      vi.useFakeTimers();
+      let restored: boolean | undefined;
+      auth.restoreSession().subscribe((value) => (restored = value));
+      const pending = http.expectOne(`${AUTH_API}/refresh-token`);
+
+      vi.advanceTimersByTime(RESTORE_TIMEOUT_MS);
+      pending.flush(success(authPayload()));
+      vi.useRealTimers();
+
+      expect(restored).toBe(false);
+      expect(auth.session()).toBeNull();
+    });
+
+    it('should_keep_newer_branches_when_an_older_refresh_answers_late', () => {
+      const branch = { branchId: 'b1', branchName: 'Cũ', address: null };
+      const user = { id: 'u1', tenantId: 'A', roleCode: 'TENANT_ADMIN', assignedBranches: [branch] };
+      loginAs(user);
+      auth.refresh().subscribe();
+      const pending = http.expectOne(`${AUTH_API}/refresh-token`);
+
+      auth.syncBranch({ id: 'b1', name: 'Mới', address: null, isActive: true }, auth.authGeneration());
+      pending.flush(success(authPayload({ user })));
+
+      expect(auth.user()?.assignedBranches?.[0].branchName).toBe('Mới');
     });
   });
 });

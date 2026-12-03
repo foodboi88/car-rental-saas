@@ -133,4 +133,17 @@ describe('TenantList', () => {
 
     expect(root.querySelector('.alert-error')?.textContent).toContain('Bạn không có quyền');
   });
+
+  it('should_page_with_the_searched_keyword_not_the_text_still_being_typed', async () => {
+    await render(tenantPage([tenant()], { totalPages: 2, totalElements: 12, isLast: false }));
+    const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
+    input.value = 'dang go do';
+    input.dispatchEvent(new Event('input'));
+
+    button('Sau').click();
+
+    const request = listRequest();
+    expect(request.request.params.has('keyword')).toBe(false);
+    request.flush(apiOk(tenantPage([tenant()], { pageNumber: 1, totalPages: 2 })));
+  });
 });

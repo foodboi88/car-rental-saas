@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -25,13 +26,14 @@ export class TenantForm {
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly tenants = inject(TenantService);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly tenantId = inject(ActivatedRoute).snapshot.paramMap.get('tenantId');
   readonly isEdit = this.tenantId !== null;
   readonly title = this.isEdit ? 'Sửa hồ sơ nhà xe' : 'Thêm nhà xe';
 
   readonly form = this.formBuilder.group({
-    name: ['', [Validators.required, Validators.maxLength(TENANT_LIMITS.text)]],
+    name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(TENANT_LIMITS.text)]],
     domain: ['', [Validators.required, Validators.maxLength(TENANT_LIMITS.text), domainValidator]],
     contactEmail: ['', [trimmedEmail, Validators.maxLength(TENANT_LIMITS.text)]],
     contactPhone: ['', [Validators.maxLength(TENANT_LIMITS.phone)]],
@@ -104,7 +106,8 @@ export class TenantForm {
     const request$ = this.isEdit
       ? this.tenants.update(this.tenantId!, this.updateBody())
       : this.tenants.create(this.createBody());
-    request$.subscribe({
+    // Rời màn (bấm Hủy) trong lúc lưu thì không kéo người dùng quay lại khi phản hồi về.
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (tenant) => {
         const notice = this.isEdit ? 'Đã lưu thay đổi.' : `Đã tạo nhà xe ${tenant.name}.`;
         void this.router.navigate(['/tenants', tenant.id], { state: { notice } });
@@ -164,7 +167,7 @@ export class TenantForm {
 }
 
 function messageFor(control: AbstractControl): string {
-  if (control.hasError('required')) return 'Không được để trống';
+  if (control.hasError('required') || control.hasError('pattern')) return 'Không được để trống';
   if (control.hasError('email')) return 'Email không đúng định dạng';
   if (control.hasError('domain')) return 'Domain chỉ gồm chữ thường, số, dấu chấm và gạch ngang';
   if (control.hasError('maxlength')) return `Tối đa ${control.getError('maxlength').requiredLength} ký tự`;

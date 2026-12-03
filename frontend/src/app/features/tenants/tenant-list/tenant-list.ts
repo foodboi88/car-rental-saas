@@ -31,6 +31,8 @@ export class TenantList {
   protected readonly skeletonRows = SKELETON_ROWS;
 
   readonly keyword = signal('');
+  /** Từ khóa của lần tìm gần nhất; đổi trang dùng giá trị này, không dùng chữ đang gõ dở. */
+  private readonly submittedKeyword = signal('');
   readonly status = signal<StatusFilter>('all');
   readonly page = signal(0);
   readonly result = signal<PageResponse<Tenant> | null>(null);
@@ -38,7 +40,7 @@ export class TenantList {
   readonly errorMessage = signal<string | null>(null);
 
   /** Tìm kiếm hoặc lọc có hiệu lực, để phân biệt "chưa có nhà xe nào" với "không tìm thấy". */
-  readonly filtered = computed(() => this.keyword().trim() !== '' || this.status() !== 'all');
+  readonly filtered = computed(() => this.submittedKeyword() !== '' || this.status() !== 'all');
   readonly hasPrevious = computed(() => this.page() > 0);
   readonly hasNext = computed(() => this.result()?.isLast === false);
 
@@ -48,6 +50,7 @@ export class TenantList {
   }
 
   search(): void {
+    this.submittedKeyword.set(this.keyword().trim());
     this.page.set(0);
     this.load();
   }
@@ -63,7 +66,7 @@ export class TenantList {
     this.loading.set(true);
     this.errorMessage.set(null);
     this.request = this.tenants
-      .list({ keyword: this.keyword(), isActive: FILTER_TO_ACTIVE[this.status()], page: this.page(), size: PAGE_SIZE })
+      .list({ keyword: this.submittedKeyword(), isActive: FILTER_TO_ACTIVE[this.status()], page: this.page(), size: PAGE_SIZE })
       .subscribe({
         next: (result) => {
           this.result.set(result);

@@ -57,6 +57,9 @@
           @case ('pause') { <p>Bạn muốn tạm ngưng chi nhánh này?</p> }
           @case ('activate') { <p>Bạn muốn kích hoạt chi nhánh này?</p> }
         }
+        @if (action !== 'activate' && isActiveBranch()) {
+          <p><strong>Bạn đang làm việc tại chi nhánh này.</strong> Sau khi ngừng, hãy chọn chi nhánh khác ngay trên trang này; nếu không, lần làm mới phiên sau bạn sẽ phải đăng nhập lại.</p>
+        }
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="confirm()">
           {{ saving() ? 'Đang xử lý…' : 'Xác nhận' }}
         </button>
