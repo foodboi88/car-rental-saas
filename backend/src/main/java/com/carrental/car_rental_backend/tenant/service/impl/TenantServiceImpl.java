@@ -97,7 +97,7 @@ public class TenantServiceImpl implements TenantService {
     this.tenantConfigRepository.save(tenantConfig);
 
     List<RolePermission> rolePermissions = new ArrayList<>();
-    List<UserTenant> ownerMemberships = new ArrayList<>();
+    List<UserTenant> tenantAdminMemberships = new ArrayList<>();
 
     for (DefaultRole defaultRole : DefaultRole.values()) {
       Role role = Role.builder()
@@ -120,19 +120,19 @@ public class TenantServiceImpl implements TenantService {
 
       if (defaultRole == DefaultRole.TENANT_ADMIN) {
         for (User adminUser : adminUsers) {
-          UserTenant ownerMembership = UserTenant.builder()
+          UserTenant tenantAdminMembership = UserTenant.builder()
               .tenantId(savedTenant.getId())
               .userId(adminUser.getId())
               .roleId(savedRole.getId())
               .joinedAt(Instant.now())
               .build();
-          ownerMemberships.add(ownerMembership);
+          tenantAdminMemberships.add(tenantAdminMembership);
         }
       }
     }
 
     this.rolePermissionRepository.saveAll(rolePermissions);
-    this.userTenantRepository.saveAll(ownerMemberships);
+    this.userTenantRepository.saveAll(tenantAdminMemberships);
 
     this.tenantRepository.flush();
 
