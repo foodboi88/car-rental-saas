@@ -1,5 +1,6 @@
 package com.carrental.car_rental_backend.auth.controller;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -7,6 +8,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,11 +18,14 @@ import com.carrental.car_rental_backend.auth.dto.request.SwitchBranchRequestDTO;
 import com.carrental.car_rental_backend.auth.dto.response.AuthResponseDTO;
 import com.carrental.car_rental_backend.auth.dto.response.AuthServiceResult;
 import com.carrental.car_rental_backend.auth.service.AuthService;
+import com.carrental.car_rental_backend.auth.util.ClientInfoExtractor;
 import com.carrental.car_rental_backend.common.dto.ApiResponse;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
+import com.carrental.car_rental_backend.security.jwt.JwtProvider;
 import com.carrental.car_rental_backend.security.principal.UserPrincipal;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -29,17 +34,15 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuthController {
   private final AuthService authService;
+  private final JwtProvider jwtProvider;
 
   @PostMapping("/login")
-  public ResponseEntity<ApiResponse<AuthResponseDTO>> login(@Valid @RequestBody LoginRequestDTO loginRequestDTO) {
-    AuthServiceResult result = this.authService.login(loginRequestDTO);
-    ResponseCookie httpCookie = ResponseCookie.from("refreshToken", result.getRefreshToken())
-      .httpOnly(true)
-      .secure(true)
-      .path("/api/v1/auth") // Chỉ gửi cookie qua các api có Request mapping auth
-      .maxAge(7 * 24 * 60 * 60)
-      .sameSite("Strict") // Chống tấn công CSRF (Tự động gửi cookie khi vào web có mã độc)
-      .build();
+  public ResponseEntity<ApiResponse<AuthResponseDTO>> login(HttpServletRequest httpRequest, @Valid @RequestBody LoginRequestDTO loginRequestDTO) {
+    String deviceName = ClientInfoExtractor.extractDeviceName(httpRequest);
+    String ipAddress = ClientInfoExtractor.extractClientIp(httpRequest);
+    AuthServiceResult result = this.authService.login(loginRequestDTO, deviceName, ipAddress);
+
+    ResponseCookie httpCookie = this.buildRefreshTokenCookie(result.getRefreshToken(), this.jwtProvider.getRefreshTokenExpirationInSeconds());
 
     return ResponseEntity.ok()
       .header(HttpHeaders.SET_COOKIE, httpCookie.toString())
@@ -61,14 +64,8 @@ public class AuthController {
   ) {
     if (userPrincipal == null) throw new AppException(ErrorCode.UNAUTHORIZED, "Vui lòng đăng nhập trước !");
     AuthServiceResult result = this.authService.selectTenant(userPrincipal.getId(), selectTenantRequestDTO);
-
-    ResponseCookie httpCookie = ResponseCookie.from("refreshToken", result.getRefreshToken())
-      .httpOnly(true)
-      .secure(true)
-      .path("/api/v1/auth") // Chỉ gửi cookie qua các api có Request mapping auth
-      .maxAge(7 * 24 * 60 * 60)
-      .sameSite("Strict") // Chống tấn công CSRF (Tự động gửi cookie khi vào web có mã độc)
-      .build();
+    
+    ResponseCookie httpCookie = this.buildRefreshTokenCookie(result.getRefreshToken(), this.jwtProvider.getRefreshTokenExpirationInSeconds());
 
     return ResponseEntity.ok()
       .header(HttpHeaders.SET_COOKIE, httpCookie.toString())
@@ -91,13 +88,7 @@ public class AuthController {
     if (userPrincipal == null) throw new AppException(ErrorCode.UNAUTHORIZED, "Vui lòng đăng nhập trước !");
     AuthServiceResult result = this.authService.switchBranch(userPrincipal.getId(), switchBranchRequestDTO);
 
-    ResponseCookie httpCookie = ResponseCookie.from("refreshToken", result.getRefreshToken())
-      .httpOnly(true)
-      .secure(true)
-      .path("/api/v1/auth") // Chỉ gửi cookie qua các api có Request mapping auth
-      .maxAge(7 * 24 * 60 * 60)
-      .sameSite("Strict") // Chống tấn công CSRF (Tự động gửi cookie khi vào web có mã độc)
-      .build();
+    ResponseCookie httpCookie = this.buildRefreshTokenCookie(result.getRefreshToken(), this.jwtProvider.getRefreshTokenExpirationInSeconds());
 
     return ResponseEntity.ok()
       .header(HttpHeaders.SET_COOKIE, httpCookie.toString())
@@ -118,13 +109,7 @@ public class AuthController {
   ) {
     AuthServiceResult result = this.authService.refreshToken(refreshToken);
 
-    ResponseCookie httpCookie = ResponseCookie.from("refreshToken", result.getRefreshToken())
-      .httpOnly(true)
-      .secure(true)
-      .path("/api/v1/auth") // Chỉ gửi cookie qua các api có Request mapping auth
-      .maxAge(7 * 24 * 60 * 60)
-      .sameSite("Strict") // Chống tấn công CSRF (Tự động gửi cookie khi vào web có mã độc)
-      .build();
+    ResponseCookie httpCookie = this.buildRefreshTokenCookie(result.getRefreshToken(), this.jwtProvider.getRefreshTokenExpirationInSeconds());
 
     return ResponseEntity.ok()
       .header(HttpHeaders.SET_COOKIE, httpCookie.toString())
@@ -140,19 +125,26 @@ public class AuthController {
   }
 
   @PostMapping("/logout")
-  public ResponseEntity<ApiResponse<String>> logout() {
-    this.authService.logout();
+  public ResponseEntity<ApiResponse<String>> logout(
+    @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
+    @CookieValue(name = "refreshToken", required = false) String refreshTokenCookie
+  ) {
+    this.authService.logout(authorizationHeader, refreshTokenCookie);
 
-    ResponseCookie httpCookie = ResponseCookie.from("refreshToken", "")
-      .httpOnly(true)
-      .secure(true)
-      .path("/api/v1/auth")
-      .maxAge(0) // Sử dụng để ra lệnh cho client xóa cookie này 
-      .sameSite("Strict")
-      .build();
+    ResponseCookie httpCookie = this.buildRefreshTokenCookie("", 0);
 
     return ResponseEntity.ok()
       .header(HttpHeaders.SET_COOKIE, httpCookie.toString())
       .body(ApiResponse.success("Đã đăng xuất hệ thống !"));
+  }
+
+  private ResponseCookie buildRefreshTokenCookie(String rfTokenValue, long maxAgeSeconds) {
+    return ResponseCookie.from("refreshToken", rfTokenValue)
+      .httpOnly(true)
+      .secure(true)
+      .path("/api/v1/auth") // Chỉ gửi cookie qua các api có Request mapping auth
+      .maxAge(maxAgeSeconds)
+      .sameSite("Strict") // Chống tấn công CSRF (Tự động gửi cookie khi vào web có mã độc)
+      .build();
   }
 }

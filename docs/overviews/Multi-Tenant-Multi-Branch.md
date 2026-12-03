@@ -384,6 +384,23 @@ THUỘC TÍNH MÔI TRƯỜNG: current_timestamp, hold_expires_at
 | **STAFF** | `tenant_id` + `active_branch_id` | Chỉ xem và tác nghiệp trên dữ liệu của **Chi nhánh đang trực** (`active_branch_id` nằm trong danh sách `user_branches` được phân công). |
 | **SALE** | `tenant_id` + `created_by` | Xem toàn bộ xe khả dụng trong Tenant để tư vấn chốt khách, nhưng chỉ quản lý các đơn booking do chính mình tạo ra (`created_by = user.id`) để theo dõi hoa hồng. |
 
+#### Ngoại lệ cấp Tài khoản (User-Level Self-Service APIs — `/api/v1/auth/sessions/**`)
+
+Không phải mọi API trong hệ thống đều cần RBAC theo Tenant. Riêng nhóm API **Quản lý phiên & thiết bị đăng nhập của chính mình** (`/api/v1/auth/sessions`, `/api/v1/auth/sessions/{sessionId}`, `/api/v1/auth/sessions/revoke-others`) áp dụng mô hình **User-Level Ownership** thay vì Tenant RBAC:
+
+1. **Ai được phép gọi? — MỌI tài khoản đã đăng nhập hợp lệ (`.authenticated()`):**
+   - **KHÔNG** yêu cầu Role hay Permission nào của Tenant — áp dụng bình đẳng cho mọi vai trò (`SUPER_ADMIN`, `TENANT_ADMIN`, `STAFF`, `SALE`), kể cả user vừa đăng nhập **chưa chọn Tenant** và user đang có **Tenant cũ bị khóa** (`is_active = false`).
+   - Điều kiện duy nhất: Vượt qua `JwtAuthenticationFilter` (JWT hợp lệ + phiên còn sống trong `user_sessions` + `users.is_active == true`) và chốt `.anyRequest().authenticated()` trong `SecurityConfig`.
+2. **Tại sao TUYỆT ĐỐI KHÔNG gắn `@PreAuthorize("hasAuthority(...)")` lên `SessionController`?**
+   - **Về nghiệp vụ:** Xem và đăng xuất từ xa thiết bị lạ khỏi tài khoản cá nhân là quyền tự bảo vệ cơ bản của mọi người dùng (không cần Admin cấp quyền mới được tự bảo vệ tài khoản mình).
+   - **Về kỹ thuật:** Nhóm `/api/v1/auth/sessions/**` thuộc `USER_LEVEL_ENDPOINTS` trong `JwtAuthenticationFilter` nên đi qua nhánh `loadUserById(userUUID)` — `UserPrincipal.getAuthorities()` cố tình rỗng (không tải Permission của Tenant để tránh bị kẹt `403` khi Tenant bị khóa và tiết kiệm 4 câu SQL). Nếu gắn `@PreAuthorize` kiểm tra quyền Tenant lên `SessionController` sẽ khiến nhân viên bị chặn `403 FORBIDDEN`.
+3. **Chống IDOR bằng Quyền Sở hữu Dữ liệu (Resource Ownership):**
+   - Cả 3 endpoint đều đọc `userId = TenantContext.getUserId()` (bóc trực tiếp từ chữ ký JWT, không tin tham số client).
+   - Mọi truy vấn trong `UserSessionRepository` bắt buộc lọc **`WHERE ... AND us.user_id = :userId`** — User A cố gửi `sessionId` của User B sẽ cập nhật `0` dòng và nhận `404 RESOURCE_NOT_FOUND`.
+   - *(Mở rộng tương lai: Nếu xây tính năng **Admin cưỡng chế đăng xuất thiết bị của nhân viên khác**, cần tách endpoint riêng như `/api/v1/admin/users/{userId}/sessions` và gắn `@PreAuthorize` kiểm tra Role + thuộc cùng Tenant.)*
+
+> **🏠 Ẩn dụ:** Đuổi người lạ ra khỏi **phòng riêng của chính mình** (`/api/v1/auth/sessions/**`) thì bất kỳ cư dân nào có thẻ phòng hợp lệ đều tự làm được, không cần chức vụ Tổ trưởng hay giấy phép; chỉ khi khóa cửa phòng **người khác** mới cần quyền Admin.
+
 ---
 
 ### 7.4 Cách phối hợp RBAC + ABAC trong 1 Luồng Request Thực tế
@@ -405,11 +422,15 @@ Context: tenant_id = "TN-01", active_branch_id = "BR-HN-01"
 ┌─────────────────────────────────────────────────────────────────┐
 │ BƯỚC 2: RÀNG BUỘC PHẠM VI DỮ LIỆU (ABAC tại Service Layer)     │
 ├─────────────────────────────────────────────────────────────────┤
-│ 1. Đọc tenant_id từ TenantContext (ThreadLocal).                │
-│ 2. Lấy active_branch_id từ Header ("X-Active-Branch-Id").       │
-│ 3. Kiểm tra User có thực sự thuộc active_branch_id này không:   │
-│    userBranchRepository.existsByUserIdAndBranchId(...)          │
-│    -> Nếu không thuộc -> Ném 403 Forbidden.                     │
+│ 1. Đọc tenant_id và active_branch_id từ TenantContext           │
+│    (được JwtAuthenticationFilter bóc từ JWT Claim đã ký).       │
+│ 2. Không dùng Header X-Active-Branch-Id để tránh 2 nguồn sự     │
+│    thật và chống giả mạo phía Client.                           │
+│ 3. Khi chuyển Tenant/Branch (/select-tenant, /switch-branch):   │
+│    ID đích truyền qua Request Body → Backend xác thực quyền     │
+│    (user_branches status = ACTIVE) rồi cấp JWT mới ngay!        │
+│    (TENANT_ADMIN muốn lọc danh sách/báo cáo theo 1 chi nhánh    │
+│     bất kỳ thì truyền Query Param ?branchId=... có check tenant)│
 └────────────────┬────────────────────────────────────────────────┘
                  │
                  ▼
@@ -600,8 +621,9 @@ Khi Access Token hết hạn (15 phút), Frontend tự động gọi ngầm:
   * Nếu đang ở màn chọn Chi nhánh → Cấp token mang tenant_id, roleCode + danh sách assignedBranches (chỉ lấy chi nhánh active & status = 1).
   * Nếu đang làm việc tại Chi nhánh (Dashboard/Booking):
     - Xác thực lại Chi nhánh (`findByIdAndTenantId`, active) và phân quyền nhân viên (`status = 1`, trừ TENANT_ADMIN).
-    - **Nếu Chi nhánh bị khóa / ngừng hoạt động / nhân viên bị thu hồi quyền:** Backend trả lỗi `403 Forbidden` ➔ Frontend bắt lỗi, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Chi Nhánh (`/select-branch`)** để chọn chi nhánh khác.
-    - **Nếu Nhà xe bị khóa:** Backend trả lỗi `403 Forbidden` ➔ Frontend bắt lỗi, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Nhà Xe (`/select-tenant`)** để chọn nhà xe khác (hoặc về `/login` nếu chỉ có 1 nhà xe).
+    - **Nếu Chi nhánh bị khóa / ngừng hoạt động / nhân viên bị thu hồi quyền:** Backend trả lỗi `403 Forbidden` kèm mã **`BRANCH_ACCESS_DENIED`** ➔ Frontend bắt đúng mã, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Chi Nhánh (`/select-branch`)** để chọn chi nhánh khác.
+    - **Nếu Nhà xe bị khóa / nhân viên bị gỡ khỏi Nhà xe:** Backend trả lỗi `403 Forbidden` kèm mã **`TENANT_ACCESS_DENIED`** ➔ Frontend bắt đúng mã, hiển thị Toast cảnh báo và **tự động bắn người dùng về màn Chọn Nhà Xe (`/select-tenant`)** để chọn nhà xe khác (hoặc về `/login` nếu không còn nhà xe nào).
+    - **Phân biệt lỗi `401` cho Interceptor:** Chỉ **`AUTH_TOKEN_EXPIRED`** mới kích hoạt Silent Refresh; các mã **`AUTH_SESSION_REVOKED`** (phiên bị thu hồi/LRU đá), **`AUTH_ACCOUNT_LOCKED`** (tài khoản bị khóa), **`AUTH_UNAUTHORIZED`** sẽ **không gọi refresh** mà đá thẳng về `/login`. Riêng lỗi thiếu quyền chức năng trả `403` + **`AUTH_FORBIDDEN`** (giữ nguyên trang, chỉ hiện Toast).
     - **Nếu bình thường:** Cấp token đầy đủ tenant_id, active_branch_id, roleCode, permissions.
 → Trả về Access Token mới trong Response Body và Refresh Token mới qua Set-Cookie header. Form đang nhập của người dùng được submit tiếp tục mà không bị gián đoạn hay mất dữ liệu!
 ```
@@ -613,8 +635,11 @@ Khi Access Token hết hạn (15 phút), Frontend tự động gọi ngầm:
 | `/api/v1/auth/login` | `POST` | Public | `LoginRequestDTO` (`email`, `password`) | Xác thực tài khoản. Trả `accessToken` trong body, set HttpOnly Cookie `refreshToken`. |
 | `/api/v1/auth/select-tenant` | `POST` | `Bearer <token>` | `SelectTenantRequestDTO` (`tenantId`) | Chọn nhà xe làm việc $\rightarrow$ Cấp token mang `tenant_id` và danh sách chi nhánh tương ứng. |
 | `/api/v1/auth/switch-branch` | `POST` | `Bearer <token>` | `SwitchBranchRequestDTO` (`activeBranchId`) | Chọn/Đổi chi nhánh làm việc $\rightarrow$ Cấp token đầy đủ mang `active_branch_id`. |
-| `/api/v1/auth/refresh-token` | `POST` | Cookie: `refreshToken` | *Trống* | Làm mới token tự động. Bảo tồn ngữ cảnh Nhà xe & Chi nhánh (Silent Refresh). |
-| `/api/v1/auth/logout` | `POST` | `Bearer <token>` | *Trống* | Đăng xuất hệ thống, hủy session, xóa HttpOnly Cookie. |
+| `/api/v1/auth/refresh-token` | `POST` | Cookie: `refreshToken` | *Trống* | Làm mới token tự động (Sliding Expiration). Bảo tồn ngữ cảnh Nhà xe & Chi nhánh (Silent Refresh). |
+| `/api/v1/auth/logout` | `POST` | Public — Idempotent (`Bearer` hoặc Cookie `refreshToken`) | *Trống* | Đăng xuất phiên hiện tại, thu hồi session, luôn trả `200 OK` & xóa HttpOnly Cookie (`Max-Age=0`). |
+| `/api/v1/auth/sessions` | `GET` | `Bearer <token>` *(User-level, mọi Role)* | *Trống* | Lấy danh sách thiết bị đang hoạt động của chính tài khoản đang đăng nhập (`isCurrent`). |
+| `/api/v1/auth/sessions/{sessionId}` | `DELETE` | `Bearer <token>` *(User-level, mọi Role)* | *Trống* | Đăng xuất từ xa 1 thiết bị khác (chặn self-revoke `400`, chống IDOR `404`). |
+| `/api/v1/auth/sessions/revoke-others` | `POST` | `Bearer <token>` *(User-level, mọi Role)* | *Trống* | Đăng xuất đồng loạt tất cả thiết bị khác trừ thiết bị hiện tại (`revokedCount`). |
 
 **Cấu trúc Response `AuthResponseDTO` Thực tế:**
 

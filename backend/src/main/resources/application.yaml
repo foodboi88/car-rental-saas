@@ -2,6 +2,7 @@ server:
   port: 8080
   servlet:
     context-path: /
+  forward-headers-strategy: framework
 
 spring:
   application:
@@ -38,7 +39,7 @@ spring:
 
 # 4. Cấu hình JWT Custom Properties
 jwt:
-  secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970} # 256-bit Key Secret (BASE64)
+  secret: ${JWT_SECRET:} # 256-bit Key Secret (BASE64)
   access-token-expiration-ms: 900000 # 15 phút (15 * 60 * 1000)
   refresh-token-expiration-ms: 604800000 # 7 ngày (7 * 24 * 60 * 60 * 1000)
 
@@ -57,3 +58,12 @@ logging:
     root: INFO
     com.carrental.car_rental_backend: DEBUG
     org.hibernate.SQL: DEBUG
+
+app:
+  auth:
+    max-active-sessions: 5
+    last-active-throttle-minutes: 5
+    session-cleanup-cron: "0 0 2 * * *"
+    revoked-audit-retention-days: 7
+  cookie:
+    secure: ${COOKIE_SECURE:false}
