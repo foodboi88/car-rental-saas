@@ -65,6 +65,11 @@ export const routes: Routes = [
         canActivate: [viewTenantUsersGuard],
         children: [
           { path: '', loadComponent: () => import('./features/users/user-list/user-list').then((m) => m.UserList) },
+          { path: 'new', loadComponent: () => import('./features/users/user-form/user-form').then((m) => m.UserForm) },
+          {
+            path: ':userId/edit',
+            loadComponent: () => import('./features/users/user-form/user-form').then((m) => m.UserForm),
+          },
           {
             path: ':userId',
             loadComponent: () => import('./features/users/user-detail/user-detail').then((m) => m.UserDetail),

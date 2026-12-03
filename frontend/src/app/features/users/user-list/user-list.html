@@ -1,8 +1,11 @@
-<header class="page-head">
-  <h1 class="page-title">Người dùng</h1>
-  @if (!loading() && !errorMessage() && result(); as data) {
-    <p class="muted">{{ data.totalElements }} người dùng</p>
-  }
+<header class="page-head-row">
+  <div class="page-head">
+    <h1 class="page-title">Người dùng</h1>
+    @if (!loading() && !errorMessage() && result(); as data) {
+      <p class="muted">{{ data.totalElements }} người dùng</p>
+    }
+  </div>
+  <a class="btn btn-primary" routerLink="/users/new"><app-icon name="plus" />Thêm nhân viên</a>
 </header>
 
 <form class="user-filters" (ngSubmit)="search()" aria-label="Tìm và lọc người dùng">

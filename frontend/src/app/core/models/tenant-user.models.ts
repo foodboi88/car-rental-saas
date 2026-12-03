@@ -22,6 +22,38 @@ export interface TenantUserDetail {
   assignedBranches: BranchSummary[];
   joinedAt: string | null;
   lastLoginAt: string | null;
+  /** Backend đặt tên `avatarURL` trong phản hồi nhưng nhận `avatarUrl` khi lưu. */
+  avatarURL?: string | null;
+  /** Dùng cho khóa lạc quan khi sửa. */
+  version: number;
+}
+
+/** Vai trò gán được cho nhân viên (`GET /api/v1/roles`, không gồm chủ nhà xe). */
+export interface AssignableRole {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** `CreateUserRequestDTO`: lưu ý `fullName` viết hoa chữ N, khác khi sửa. */
+export interface CreateStaffRequest {
+  email: string;
+  password: string;
+  fullName: string;
+  phone: string | null;
+  roleId: string;
+  branchIds: string[];
+}
+
+/** `UpdateUserRequestDTO`: thay toàn bộ phân công chi nhánh bằng `branchIds`. */
+export interface UpdateStaffRequest {
+  fullname: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  roleId: string;
+  branchIds: string[];
+  isActive: boolean;
+  version: number;
 }
 
 export interface TenantUserQuery {

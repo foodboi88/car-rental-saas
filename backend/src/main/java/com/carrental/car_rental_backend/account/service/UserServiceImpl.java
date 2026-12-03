@@ -484,4 +484,23 @@ public class UserServiceImpl implements UserService  {
             throw new AppException(ErrorCode.BAD_REQUEST);
         }
     }
+
+    /** Vai trò của nhà xe hiện tại có thể gán cho nhân viên, không gồm chủ nhà xe. */
+    @Override
+    @Transactional(readOnly = true)
+    public List<RoleSummaryDTO> getAssignableRoles() {
+        UUID tenantId = TenantContext.getTenantId();
+        if (tenantId == null) {
+            throw new AppException(ErrorCode.BAD_REQUEST);
+        }
+
+        return this.roleRepository.findByTenantIdAndCodeNot(tenantId, RoleConstant.TENANT_ADMIN)
+                .stream()
+                .map(role -> RoleSummaryDTO.builder()
+                        .id(role.getId())
+                        .code(role.getCode())
+                        .name(role.getName())
+                        .build())
+                .toList();
+    }
 }

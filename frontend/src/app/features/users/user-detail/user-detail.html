@@ -9,6 +9,11 @@
     }
   </div>
 } @else if (detail(); as user) {
+  @if (user.role.code !== 'TENANT_ADMIN') {
+    <div class="actions">
+      <a class="btn btn-ghost btn-sm" [routerLink]="['/users', user.id, 'edit']">Sửa nhân viên</a>
+    </div>
+  }
   <header class="page-head">
     <h1 class="page-title">{{ user.fullname }}</h1>
     <div class="chips">
