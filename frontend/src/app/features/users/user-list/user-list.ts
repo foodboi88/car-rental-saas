@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
+import { Icon } from '../../../shared/icon/icon';
 import { toApiError } from '../../../core/auth/api-error';
 import { PageResponse } from '../../../core/models/api.models';
 import { TenantUserSummary } from '../../../core/models/tenant-user.models';
@@ -14,7 +15,7 @@ const PAGE_SIZE = 10;
 
 @Component({
   selector: 'app-user-list',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, Icon],
   templateUrl: './user-list.html',
   styleUrl: './user-list.css',
 })
@@ -63,6 +64,17 @@ export class UserList {
         this.errorMessage.set(toApiError(error).message);
       },
     });
+  }
+
+  /** Chữ cái đầu của hai từ cuối trong họ tên. */
+  initials(fullname: string): string {
+    return fullname.trim().split(/\s+/).slice(-2).map((word) => word[0] ?? '').join('').toUpperCase();
+  }
+
+  /** Chủ nhà xe làm được ở mọi chi nhánh mà không cần phân công. */
+  branchSummary(user: TenantUserSummary): string {
+    if (user.roleCode === 'TENANT_ADMIN') return 'Tất cả chi nhánh';
+    return user.assignedBranchCount ? `${user.assignedBranchCount} chi nhánh` : 'Chưa phân công';
   }
 
   retry(): void {

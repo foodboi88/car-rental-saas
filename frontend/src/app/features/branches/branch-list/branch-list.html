@@ -49,15 +49,15 @@
               {{ branch.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động' }}
             </span>
           </header>
-          <p>{{ branch.address || 'Chưa có địa chỉ' }}</p>
+          <p class="branch-line"><app-icon name="branch" />{{ branch.address || 'Chưa có địa chỉ' }}</p>
           @if (branch.phone) {
-            <p><a [href]="'tel:' + branch.phone">{{ branch.phone }}</a></p>
+            <p class="branch-line"><app-icon name="phone" /><a [href]="'tel:' + branch.phone">{{ branch.phone }}</a></p>
           }
           @if (branch.email) {
-            <p>{{ branch.email }}</p>
+            <p class="branch-line"><app-icon name="mail" />{{ branch.email }}</p>
           }
-          <p>{{ branch.vehicleCount }} xe</p>
-          <a class="btn btn-ghost" [routerLink]="['/branches', branch.id]" [attr.aria-label]="'Xem chi tiết ' + branch.name">Xem chi tiết</a>
+          <p class="branch-line"><app-icon name="car" />{{ branch.vehicleCount }} xe</p>
+          <a class="btn btn-ghost" [routerLink]="['/branches', branch.id]" [attr.aria-label]="'Xem chi tiết ' + branch.name"><app-icon name="chevronRight" />Xem chi tiết</a>
         </article>
       }
     </div>

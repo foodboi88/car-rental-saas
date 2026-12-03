@@ -34,13 +34,29 @@
   <div class="dash">
     <section class="card">
       <h2 class="section-title">Quyền ({{ permissions().length }})</h2>
-      <div class="chips">
-        @for (permission of permissions(); track permission) {
-          <span class="chip">{{ permission }}</span>
-        } @empty {
-          <span class="muted">Không có quyền cụ thể</span>
-        }
-      </div>
+      @if (permissionGroups().length) {
+        <table class="perm-table">
+          <thead>
+            <tr><th scope="col">Quyền</th><th scope="col">Được làm gì</th></tr>
+          </thead>
+          @for (group of permissionGroups(); track group.group) {
+            <tbody>
+              <tr class="perm-group"><th scope="rowgroup" colspan="2">{{ group.group }}</th></tr>
+              @for (item of group.items; track item.code) {
+                <tr>
+                  <td>
+                    <span class="perm-name">{{ item.name }}</span>
+                    <code class="perm-code">{{ item.code }}</code>
+                  </td>
+                  <td>{{ item.description }}</td>
+                </tr>
+              }
+            </tbody>
+          }
+        </table>
+      } @else {
+        <p class="muted">Không có quyền cụ thể</p>
+      }
     </section>
 
     <section class="card">

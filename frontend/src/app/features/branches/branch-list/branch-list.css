@@ -30,6 +30,27 @@
   margin: 0;
 }
 
+.branch-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.branch-line app-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.branch-line a {
+  color: var(--blue-text);
+  text-decoration: none;
+}
+
+.branch-line a:hover {
+  text-decoration: underline;
+}
+
 .branch-card-head {
   display: flex;
   flex-wrap: wrap;

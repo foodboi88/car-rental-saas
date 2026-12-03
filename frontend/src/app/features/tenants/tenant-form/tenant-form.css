@@ -3,12 +3,6 @@
   max-width: 880px;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .field-label {
   font-size: 0.875rem;
   font-weight: 600;

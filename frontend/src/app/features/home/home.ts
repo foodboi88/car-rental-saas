@@ -7,6 +7,7 @@ import { AuthErrorHandler } from '../../core/auth/auth-error-handler';
 import { resolveAuthErrorAction } from '../../core/auth/auth-error-policy';
 import { nextRouteFor } from '../../core/auth/auth-routing';
 import { AuthService } from '../../core/auth/auth.service';
+import { groupPermissions } from '../../core/models/permission-catalog';
 import { NotificationService } from '../../core/notify/notification.service';
 import { Icon } from '../../shared/icon/icon';
 
@@ -36,6 +37,7 @@ export class Home {
     return user?.assignedBranches?.find((branch) => branch.branchId === user.activeBranchId) ?? null;
   });
   readonly permissions = computed(() => this.user()?.permissions ?? []);
+  readonly permissionGroups = computed(() => groupPermissions(this.permissions()));
 
   /** Thời gian còn lại của access token, dạng mm:ss. */
   readonly tokenCountdown = computed(() => {

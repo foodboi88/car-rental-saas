@@ -623,6 +623,19 @@ textarea.input {
   }
 }
 
+/* ---------- Xếp khối dọc và hàng nhãn, dùng chung giữa các màn ---------- */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ---------- Khung chờ tải (onboarding.md mục 7.3: skeleton thay cho vòng xoay) ---------- */
 .skeleton {
   display: block;

@@ -34,21 +34,32 @@
     </div>
   } @else if (result(); as data) {
     @if (data.items.length) {
+      <div class="user-head" aria-hidden="true">
+        <span>Người dùng</span><span>Vai trò</span><span>Trạng thái</span><span>Chi nhánh</span><span></span>
+      </div>
       <ul class="user-list">
         @for (user of data.items; track user.id) {
           <li>
             <a class="user-row" [routerLink]="['/users', user.id]">
-              <div>
-                <strong>{{ user.fullname }}</strong>
-                @if (user.phone) { <p class="muted">{{ user.phone }}</p> }
-              </div>
-              <div class="user-tags">
+              <span class="user-who">
+                <span class="user-avatar" aria-hidden="true">{{ initials(user.fullname) }}</span>
+                <span class="user-name">
+                  <strong>{{ user.fullname }}</strong>
+                  <span class="user-sub">
+                    @if (user.phone) { <app-icon name="phone" />{{ user.phone }} } @else { Chưa có số điện thoại }
+                  </span>
+                </span>
+              </span>
+              <span class="user-role">
                 @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap">{{ role }}</span> }
+              </span>
+              <span class="user-state">
                 <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
                   {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
                 </span>
-              </div>
-              <span class="muted">{{ user.assignedBranchCount }} phân công chi nhánh</span>
+              </span>
+              <span class="user-branches"><app-icon name="branch" />{{ branchSummary(user) }}</span>
+              <app-icon class="user-go" name="chevronRight" />
             </a>
           </li>
         }

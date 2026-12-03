@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 
+import { Icon } from '../../../shared/icon/icon';
 import { toApiError } from '../../../core/auth/api-error';
 import { PageResponse } from '../../../core/models/api.models';
 import { Branch } from '../../../core/models/branch.models';
@@ -14,7 +15,7 @@ const ACTIVE_BY_FILTER: Record<StatusFilter, boolean | null> = { all: null, acti
 
 @Component({
   selector: 'app-branch-list',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, Icon],
   templateUrl: './branch-list.html',
   styleUrl: './branch-list.css',
 })
