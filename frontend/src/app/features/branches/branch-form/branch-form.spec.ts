@@ -3,7 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
-import { success } from '../../../core/testing/auth-fixtures';
+import { AUTH_API, AuthService } from '../../../core/auth/auth.service';
+import { authPayload, success } from '../../../core/testing/auth-fixtures';
 import { BRANCHES_API } from '../branch.service';
 import { BranchForm } from './branch-form';
 
@@ -36,6 +37,24 @@ describe('BranchForm', () => {
     expect(component.fieldError('name')).toBeTruthy();
     expect(component.fieldError('phone')).toBeTruthy();
     http.expectNone(BRANCHES_API);
+  });
+
+  it('adds a newly created branch to the tenant admin selector using the server response', () => {
+    const component = open();
+    const auth = TestBed.inject(AuthService);
+    auth.login('owner@example.com', 'secret').subscribe();
+    http.expectOne(`${AUTH_API}/login`).flush(success(authPayload({
+      user: { tenantId: 'tenant-a', roleCode: 'TENANT_ADMIN', assignedBranches: [] },
+    })));
+    component.form.patchValue({ name: 'Chi nhánh mới' });
+
+    component.submit();
+    http.expectOne({ method: 'POST', url: BRANCHES_API }).flush(success({
+      id: 'b1', name: 'Chi nhánh Hà Nội', address: null, isActive: true,
+    }));
+
+    expect(auth.user()?.assignedBranches).toEqual([{ branchId: 'b1', branchName: 'Chi nhánh Hà Nội', address: null }]);
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/branches', 'b1']);
   });
 
   it('sends the current version and null for contact details cleared in the edit form', () => {

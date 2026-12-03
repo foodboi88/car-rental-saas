@@ -65,7 +65,11 @@
 
   @if (demoAccounts.length) {
     <section class="card demo" aria-label="Tài khoản mẫu">
-      <p class="muted">Tài khoản mẫu (chỉ hiện khi chạy dev). Bấm để điền email; mật khẩu chung ghi trong README.</p>
+      @if (demoPassword) {
+        <p class="muted">Chọn tài khoản mẫu để điền email và mật khẩu.</p>
+      } @else {
+        <p class="muted">Chọn tài khoản mẫu để điền email. Mật khẩu mẫu có trong README.</p>
+      }
       <div class="demo-list">
         @for (account of demoAccounts; track account.email) {
           <button type="button" class="btn btn-ghost" (click)="fillAccount(account)">{{ account.label }}</button>

@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -65,21 +65,26 @@ describe('Login', () => {
       ]);
     });
 
-    it('should_fill_only_the_email_and_leave_the_password_to_the_user', async () => {
+    it('should_fill_email_and_password_without_submitting', async () => {
       demoButton('Super Admin').click();
       await settle();
 
       expect(emailInput().value).toBe('superadmin@carrental.vn');
-      expect(passwordInput().value).toBe('');
+      expect(passwordInput().value).not.toBe('');
+      TestBed.inject(HttpTestingController).expectNone('/api/v1/auth/login');
     });
 
-    it('should_replace_the_previous_email_when_another_account_is_chosen', async () => {
+    it('should_replace_both_fields_when_another_account_is_chosen', async () => {
       demoButton('Cộng tác viên').click();
       await settle();
+      const demoPassword = passwordInput().value;
+      passwordInput().value = 'edited-value';
+      passwordInput().dispatchEvent(new Event('input'));
       demoButton('Nhân viên').click();
       await settle();
 
       expect(emailInput().value).toBe('staff@rentcarhanoi.vn');
+      expect(passwordInput().value).toBe(demoPassword);
     });
   });
 });

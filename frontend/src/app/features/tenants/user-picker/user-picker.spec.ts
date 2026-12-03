@@ -123,6 +123,38 @@ describe('UserPicker', () => {
     expect(button('Tải thêm')).toBeUndefined();
   });
 
+  it('should_clear_old_results_and_cancel_pagination_as_soon_as_the_query_changes', () => {
+    answerFirstSearch([AN], false);
+    button('Tải thêm')!.click();
+    const [oldPage] = searchRequests();
+
+    type('Bình');
+    render();
+
+    expect(oldPage.cancelled).toBe(true);
+    expect(resultNames()).toEqual([]);
+    expect(button('Tải thêm')).toBeUndefined();
+    expect(searchRequests()).toHaveLength(0);
+
+    vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+    const [newSearch] = searchRequests();
+    expect(newSearch.request.params.get('keyword')).toBe('Bình');
+    expect(newSearch.request.params.get('page')).toBe('0');
+    newSearch.flush(failure('ERR_500', 'Tìm kiếm thất bại'), { status: 500, statusText: 'Server Error' });
+    render();
+
+    expect(resultNames()).toEqual([]);
+    expect(button('Tải thêm')).toBeUndefined();
+  });
+
+  it('should_cancel_Enter_on_inputs_and_preserve_it_on_buttons', () => {
+    answerFirstSearch();
+    const enter = () => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+
+    expect(root.querySelector('#user-picker-search')!.dispatchEvent(enter())).toBe(false);
+    expect(root.querySelector('.result')!.dispatchEvent(enter())).toBe(true);
+  });
+
   it('should_tell_when_nothing_is_found', () => {
     answerFirstSearch([]);
 

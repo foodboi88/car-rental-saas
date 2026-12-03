@@ -4,6 +4,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { toApiError } from '../../../core/auth/api-error';
+import { AuthService } from '../../../core/auth/auth.service';
 import { CreateBranchRequest } from '../../../core/models/branch.models';
 import { NotificationService } from '../../../core/notify/notification.service';
 import { BranchService } from '../branch.service';
@@ -18,6 +19,7 @@ const PHONE_PATTERN = /^(0|\+84)[0-9]{8,10}$/;
 })
 export class BranchForm {
   private readonly branches = inject(BranchService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
@@ -105,12 +107,14 @@ export class BranchForm {
 
     const { branchId, version } = this;
     if (branchId && version === null) return;
+    const startedAt = this.auth.authGeneration();
     const save$ = branchId && version !== null
       ? this.branches.update(branchId, { ...body, version })
       : this.branches.create(body);
     this.saving.set(true);
     save$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (branch) => {
+        this.auth.syncBranch(branch, startedAt);
         this.notifications.show(this.branchId ? 'Đã lưu chi nhánh.' : 'Đã thêm chi nhánh.', 'success');
         void this.router.navigate(['/branches', branch.id]);
       },

@@ -336,6 +336,12 @@ p {
   white-space: nowrap;
 }
 
+.chip-wrap {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .chip-amber {
   background: var(--amber-soft);
   color: var(--amber-text);
@@ -574,6 +580,7 @@ textarea.input {
 
 .pager {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

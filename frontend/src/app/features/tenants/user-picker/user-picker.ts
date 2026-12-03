@@ -1,7 +1,7 @@
-import { Component, HostListener, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { EMPTY, Subject, Subscription, catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
+import { EMPTY, Subject, Subscription, catchError, distinctUntilChanged, switchMap, timer } from 'rxjs';
 
 import { toApiError } from '../../../core/auth/api-error';
 import { PASSWORD_MAX, PASSWORD_MIN, SuperAdminUser, VN_PHONE_PATTERN } from '../../../core/models/user.models';
@@ -27,6 +27,7 @@ const EMAIL_TAKEN_CODE = 'ERR_400';
 export class UserPicker {
   private readonly users = inject(SuperAdminUserService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly destroyRef = inject(DestroyRef);
 
   /** Người đã được chọn hoặc đang là chủ: không hiện trong kết quả. */
   readonly excludeUserIds = input<readonly string[]>([]);
@@ -43,6 +44,7 @@ export class UserPicker {
   readonly isLast = signal(true);
   readonly searchError = signal<string | null>(null);
   private pageNumber = 0;
+  private searchKeyword = '';
   private loadMoreRequest: Subscription | null = null;
   private readonly keyword$ = new Subject<string>();
 
@@ -63,14 +65,18 @@ export class UserPicker {
   constructor() {
     this.keyword$
       .pipe(
-        debounceTime(SEARCH_DEBOUNCE_MS),
         distinctUntilChanged(),
-        // switchMap hủy lần tìm cũ: chỉ nhận kết quả của lần gõ cuối.
+        // Hủy cả trang đang tải và kết quả cũ ngay khi từ khóa đổi.
         switchMap((keyword) => {
           this.loadMoreRequest?.unsubscribe();
+          this.searchKeyword = keyword;
+          this.results.set([]);
+          this.searched.set(false);
+          this.isLast.set(true);
           this.loading.set(true);
           this.searchError.set(null);
-          return this.users.search(keyword, 0, PICKER_PAGE_SIZE).pipe(
+          return timer(SEARCH_DEBOUNCE_MS).pipe(
+            switchMap(() => this.users.search(keyword, 0, PICKER_PAGE_SIZE)),
             // Lỗi một lần tìm không được làm dừng các lần tìm sau.
             catchError((error: unknown) => {
               this.loading.set(false);
@@ -94,7 +100,7 @@ export class UserPicker {
   /** Ô chọn nằm trong form nhà xe: Enter ở đây không được gửi form nhà xe. */
   @HostListener('keydown.enter', ['$event'])
   onEnter(event: Event): void {
-    event.preventDefault();
+    if (event.target instanceof HTMLInputElement) event.preventDefault();
   }
 
   onKeyword(value: string): void {
@@ -106,7 +112,10 @@ export class UserPicker {
   loadMore(): void {
     if (this.isLast() || this.loading()) return;
     this.loading.set(true);
-    this.loadMoreRequest = this.users.search(this.keyword().trim(), this.pageNumber + 1, PICKER_PAGE_SIZE).subscribe({
+    this.searchError.set(null);
+    this.loadMoreRequest = this.users.search(this.searchKeyword, this.pageNumber + 1, PICKER_PAGE_SIZE).pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: (page) => {
         this.results.update((current) => [...current, ...page.items]);
         this.pageNumber = page.pageNumber;

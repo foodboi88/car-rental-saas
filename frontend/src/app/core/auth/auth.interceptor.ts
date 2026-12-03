@@ -39,17 +39,18 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   }
 
   const source: AuthErrorSource = SELECT_CALLS.some((url) => request.url.startsWith(url)) ? 'select' : 'request';
+  const startedAt = auth.authGeneration();
 
   return next(withAuthHeaders(request, auth)).pipe(
     catchError((error: unknown) => {
-      if (!(error instanceof HttpErrorResponse)) return throwError(() => error);
+      if (!(error instanceof HttpErrorResponse) || startedAt !== auth.authGeneration()) return throwError(() => error);
 
       const action = resolveAuthErrorAction(error.status, toApiError(error).code, source);
       if (action.kind !== 'refresh-and-retry') {
         errors.handle(action, error);
         return throwError(() => error);
       }
-      return refreshThenRetry({ auth, notifications, errors }, request, next, error, source);
+      return refreshThenRetry({ auth, notifications, errors }, request, next, error, source, startedAt);
     }),
   );
 };
@@ -67,23 +68,26 @@ function refreshThenRetry(
   next: HttpHandlerFn,
   originalError: HttpErrorResponse,
   source: AuthErrorSource,
+  startedAt: number,
 ): Observable<HttpEvent<unknown>> {
   return auth.refresh().pipe(
     catchError((refreshError: unknown) => {
-      const status = refreshError instanceof HttpErrorResponse ? refreshError.status : -1;
-      errors.handle(resolveAuthErrorAction(status, toApiError(refreshError).code, 'refresh'), refreshError);
+      if (startedAt === auth.authGeneration()) {
+        const status = refreshError instanceof HttpErrorResponse ? refreshError.status : -1;
+        errors.handle(resolveAuthErrorAction(status, toApiError(refreshError).code, 'refresh'), refreshError);
+      }
       return throwError(() => refreshError);
     }),
     switchMap((result) => {
       // Tab vừa tự đổi phiên trong lúc chờ: request cũ thuộc ngữ cảnh cũ, không gửi lại.
-      if (result.discarded) return throwError(() => originalError);
+      if (result.discarded || startedAt !== auth.authGeneration()) return throwError(() => originalError);
       if (result.contextChanged) {
         notifications.raiseTabMismatch();
         return throwError(() => originalError);
       }
       return next(withAuthHeaders(request, auth)).pipe(
         catchError((retryError: unknown) => {
-          if (retryError instanceof HttpErrorResponse) {
+          if (retryError instanceof HttpErrorResponse && startedAt === auth.authGeneration()) {
             const action = resolveAuthErrorAction(retryError.status, toApiError(retryError).code, source);
             // Vừa làm mới xong mà vẫn báo hết hạn: không làm mới lần hai.
             errors.handle(action.kind === 'refresh-and-retry' ? { kind: 'logout', reason: 'expired' } : action, retryError);

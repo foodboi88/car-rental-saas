@@ -43,7 +43,7 @@
                 @if (user.phone) { <p class="muted">{{ user.phone }}</p> }
               </div>
               <div class="user-tags">
-                @if (user.roleName || user.roleCode; as role) { <span class="chip">{{ role }}</span> }
+                @if (user.roleName || user.roleCode; as role) { <span class="chip chip-wrap">{{ role }}</span> }
                 <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
                   {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
                 </span>

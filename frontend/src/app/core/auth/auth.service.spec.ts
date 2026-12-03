@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { RefreshResult, UserInfo } from '../models/auth.models';
 import { NotificationService } from '../notify/notification.service';
-import { authPayload, failure, success, TENANT_A, TENANT_B } from '../testing/auth-fixtures';
+import { authPayload, BRANCH_1, BRANCH_2, failure, success, TENANT_A, TENANT_B } from '../testing/auth-fixtures';
 import { AUTH_API, AuthService, TENANTS_STORAGE_KEY } from './auth.service';
 
 const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
@@ -82,6 +82,62 @@ describe('AuthService', () => {
 
       expect(failed).toBe(true);
       expect(auth.session()).toBeNull();
+    });
+  });
+
+  describe('đồng bộ danh sách chi nhánh', () => {
+    const branch = { id: BRANCH_1.branchId, name: 'Tên mới', address: 'Địa chỉ mới', isActive: true };
+
+    it('updates the selected branch label without replacing the token or context', () => {
+      loginAs({ tenantId: TENANT_A.tenantId, activeBranchId: BRANCH_1.branchId, assignedBranches: [BRANCH_1, BRANCH_2] });
+      const context = auth.tabContext();
+
+      auth.syncBranch(branch, auth.authGeneration());
+
+      expect(auth.user()?.assignedBranches).toEqual([
+        { branchId: branch.id, branchName: branch.name, address: branch.address }, BRANCH_2,
+      ]);
+      expect(auth.accessToken()).toBe('token-1');
+      expect(auth.tabContext()).toBe(context);
+    });
+
+    it('lets a tenant admin select the first active branch', () => {
+      loginAs({ tenantId: TENANT_A.tenantId, roleCode: 'TENANT_ADMIN', assignedBranches: [] });
+
+      auth.syncBranch(branch, auth.authGeneration());
+
+      expect(auth.user()?.assignedBranches?.map((item) => item.branchId)).toEqual([branch.id]);
+      expect(auth.canChangeBranch()).toBe(true);
+    });
+
+    it('offers the one remaining branch when the selected branch is paused', () => {
+      loginAs({ tenantId: TENANT_A.tenantId, activeBranchId: BRANCH_1.branchId, assignedBranches: [BRANCH_1, BRANCH_2] });
+
+      auth.syncBranch({ ...branch, isActive: false }, auth.authGeneration());
+
+      expect(auth.user()?.assignedBranches).toEqual([BRANCH_2]);
+      expect(auth.user()?.activeBranchId).toBe(BRANCH_1.branchId);
+      expect(auth.canChangeBranch()).toBe(true);
+    });
+
+    it('does not add an unassigned branch for another role with branch management permission', () => {
+      loginAs({ tenantId: TENANT_A.tenantId, permissions: ['branch:manage'], assignedBranches: [BRANCH_2] });
+
+      auth.syncBranch(branch, auth.authGeneration());
+
+      expect(auth.user()?.assignedBranches).toEqual([BRANCH_2]);
+    });
+
+    it('ignores a branch response received after switching tenants', () => {
+      const admin = { roleCode: 'TENANT_ADMIN', assignedBranches: [] };
+      loginAs({ ...admin, tenantId: TENANT_A.tenantId });
+      const startedAt = auth.authGeneration();
+      auth.selectTenant(TENANT_B.tenantId).subscribe();
+      http.expectOne(`${AUTH_API}/select-tenant`).flush(success(authPayload({ user: { ...admin, tenantId: TENANT_B.tenantId } })));
+
+      auth.syncBranch(branch, startedAt);
+
+      expect(auth.user()?.assignedBranches).toEqual([]);
     });
   });
 
@@ -277,14 +333,41 @@ describe('AuthService', () => {
       expect(auth.accessToken()).toBeNull();
     });
 
-    it('should_clear_local_session_even_when_logout_request_fails', () => {
+    it('should_report_a_failed_logout_and_allow_retry_without_discarding_the_session', () => {
       loginAs({});
+      const outcomes: boolean[] = [];
 
-      auth.logout().subscribe();
+      auth.logout().subscribe((success) => outcomes.push(success));
       http.expectOne(`${AUTH_API}/logout`).flush(null, { status: 500, statusText: 'Server Error' });
 
+      expect(outcomes).toEqual([false]);
+      expect(auth.accessToken()).toBe('token-1');
+      expect(TestBed.inject(NotificationService).toasts().at(-1)?.message).toContain('Chưa đăng xuất được');
+
+      auth.logout().subscribe((success) => outcomes.push(success));
+      http.expectOne(`${AUTH_API}/logout`).flush(success('ok'));
+
+      expect(outcomes).toEqual([false, true]);
       expect(auth.session()).toBeNull();
       expect(auth.accessToken()).toBeNull();
+    });
+
+    it('should_cancel_context_selection_and_prevent_another_selection_during_logout', () => {
+      loginAs({ tenantId: TENANT_A.tenantId });
+      const selected = vi.fn();
+      const finished = vi.fn();
+      auth.selectTenant(TENANT_B.tenantId).subscribe({ next: selected, complete: finished });
+      const selection = http.expectOne(`${AUTH_API}/select-tenant`);
+
+      auth.logout().subscribe();
+      auth.switchBranch('branch-2').subscribe(selected);
+
+      expect(selection.cancelled).toBe(true);
+      expect(finished).toHaveBeenCalledOnce();
+      http.expectNone(`${AUTH_API}/switch-branch`);
+      http.expectOne(`${AUTH_API}/logout`).flush(success('ok'));
+      expect(selected).not.toHaveBeenCalled();
+      expect(auth.session()).toBeNull();
     });
 
     it('should_drop_tenant_list_tab_context_and_tab_mismatch_when_clearing_the_session', () => {

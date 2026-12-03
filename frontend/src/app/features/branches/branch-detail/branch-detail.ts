@@ -1,10 +1,11 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
 
 import { toApiError } from '../../../core/auth/api-error';
-import { ROUTES } from '../../../core/auth/auth-routing';
+import { nextRouteFor, ROUTES } from '../../../core/auth/auth-routing';
 import { AuthService } from '../../../core/auth/auth.service';
 import { Branch } from '../../../core/models/branch.models';
 import { BranchService } from '../branch.service';
@@ -20,6 +21,7 @@ type BranchAction = 'pause' | 'activate' | 'remove';
 export class BranchDetail {
   private readonly branches = inject(BranchService);
   private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly branchId = inject(ActivatedRoute).snapshot.paramMap.get('branchId')!;
@@ -29,8 +31,14 @@ export class BranchDetail {
   readonly pending = signal<BranchAction | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
-  readonly isCurrent = computed(() => this.auth.user()?.activeBranchId === this.branchId);
-  protected readonly selectTenantPath = ROUTES.selectTenant;
+  readonly resettingBranch = signal(false);
+  readonly currentBranchUnavailable = computed(() => {
+    const user = this.auth.user();
+    return user?.activeBranchId === this.branchId &&
+      (this.detail()?.isActive === false || !user.assignedBranches?.some((item) => item.branchId === this.branchId));
+  });
+  protected readonly canChangeBranch = this.auth.canChangeBranch;
+  protected readonly selectBranchPath = ROUTES.selectBranch;
 
   constructor() {
     this.load();
@@ -38,10 +46,12 @@ export class BranchDetail {
 
   load(): void {
     if (this.loading() || this.saving()) return;
+    const startedAt = this.auth.authGeneration();
     this.loading.set(true);
     this.errorMessage.set(null);
     this.branches.get(this.branchId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (branch) => {
+        this.auth.syncBranch(branch, startedAt);
         this.detail.set(branch);
         this.loading.set(false);
       },
@@ -55,7 +65,9 @@ export class BranchDetail {
 
   confirm(): void {
     const action = this.pending();
-    if (!action || !this.detail() || this.saving() || this.loading()) return;
+    const branch = this.detail();
+    if (!action || !branch || this.saving() || this.loading()) return;
+    const startedAt = this.auth.authGeneration();
     this.saving.set(true);
     this.errorMessage.set(null);
     this.notice.set(null);
@@ -66,6 +78,8 @@ export class BranchDetail {
 
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
+        // PATCH và DELETE không trả bản ghi. Cập nhật trạng thái đã xác nhận trước khi tải lại.
+        this.auth.syncBranch({ ...branch, isActive: action === 'activate' }, startedAt);
         this.saving.set(false);
         this.pending.set(null);
         this.notice.set(action === 'activate' ? 'Đã kích hoạt chi nhánh.' : 'Chi nhánh đã ngừng hoạt động.');
@@ -76,6 +90,20 @@ export class BranchDetail {
         this.pending.set(null);
         this.errorMessage.set(toApiError(error).message);
       },
+    });
+  }
+
+  resetBranch(): void {
+    const tenantId = this.auth.user()?.tenantId;
+    if (!tenantId || this.resettingBranch() || !this.currentBranchUnavailable()) return;
+    this.resettingBranch.set(true);
+    this.errorMessage.set(null);
+    this.auth.selectTenant(tenantId).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.resettingBranch.set(false)),
+    ).subscribe({
+      next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
+      error: (error: unknown) => this.errorMessage.set(toApiError(error).message),
     });
   }
 }

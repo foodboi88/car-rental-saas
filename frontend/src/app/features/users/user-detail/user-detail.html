@@ -12,7 +12,7 @@
   <header class="page-head">
     <h1 class="page-title">{{ user.fullname }}</h1>
     <div class="chips">
-      <span class="chip">{{ user.role.name }}</span>
+      <span class="chip chip-wrap">{{ user.role.name }}</span>
       <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
         {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
       </span>

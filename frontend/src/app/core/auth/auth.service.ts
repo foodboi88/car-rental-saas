@@ -1,9 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, defer, filter, finalize, map, of, shareReplay, takeUntil, tap } from 'rxjs';
 
 import { ApiSuccess } from '../models/api.models';
 import { AuthPayload, AuthSession, RefreshResult, SUPER_ADMIN_ROLE, TabContext, TenantSummary } from '../models/auth.models';
+import { Branch } from '../models/branch.models';
 import { NotificationService } from '../notify/notification.service';
 
 export const AUTH_API = '/api/v1/auth';
@@ -26,6 +27,8 @@ export class AuthService {
 
   private accessTokenValue: string | null = null;
   private refreshInFlight$: Observable<RefreshResult> | null = null;
+  private logoutInFlight$: Observable<boolean> | null = null;
+  private readonly logoutStarted = new Subject<void>();
   /** Tăng mỗi khi tab tự đổi phiên (đăng nhập, chọn nhà xe, chọn chi nhánh, xóa phiên). */
   private generation = 0;
 
@@ -37,7 +40,10 @@ export class AuthService {
   readonly user = computed(() => this.sessionState()?.user ?? null);
   readonly availableTenants = computed(() => this.sessionState()?.availableTenants ?? []);
   readonly isSuperAdmin = computed(() => this.user()?.roleCode === SUPER_ADMIN_ROLE);
-  readonly canChangeBranch = computed(() => (this.user()?.assignedBranches?.length ?? 0) > 1);
+  readonly canChangeBranch = computed(() => {
+    const user = this.user();
+    return user?.assignedBranches?.some((branch) => branch.branchId !== user.activeBranchId) ?? false;
+  });
   readonly canChangeTenant = computed(() => this.availableTenants().length > 1);
 
   accessToken(): string | null {
@@ -47,6 +53,26 @@ export class AuthService {
   /** Số hiệu phiên hiện tại, để biết phiên đã đổi trong lúc chờ một request. */
   authGeneration(): number {
     return this.generation;
+  }
+
+  syncBranch(branch: Pick<Branch, 'id' | 'name' | 'address' | 'isActive'>, startedAt: number): void {
+    const session = this.sessionState();
+    if (!session?.user.tenantId || startedAt !== this.generation) return;
+
+    const assigned = session.user.assignedBranches ?? [];
+    const existing = assigned.find((item) => item.branchId === branch.id);
+    // Auth cấp mọi chi nhánh hoạt động cho chủ nhà xe. Các vai trò khác cần được phân công.
+    if (!existing && (!branch.isActive || session.user.roleCode !== 'TENANT_ADMIN')) return;
+    if (branch.isActive && existing?.branchName === branch.name && existing?.address === branch.address) return;
+
+    const summary = { branchId: branch.id, branchName: branch.name, address: branch.address };
+    const assignedBranches = !branch.isActive
+      ? assigned.filter((item) => item.branchId !== branch.id)
+      : existing
+        ? assigned.map((item) => item.branchId === branch.id ? summary : item)
+        : [...assigned, summary];
+
+    this.sessionState.set({ ...session, user: { ...session.user, assignedBranches } });
   }
 
   login(email: string, password: string): Observable<AuthPayload> {
@@ -88,13 +114,28 @@ export class AuthService {
     );
   }
 
-  /** Báo backend kết thúc phiên rồi xóa phiên cục bộ, kể cả khi gọi lỗi. */
-  logout(): Observable<void> {
-    return this.http.post(`${AUTH_API}/logout`, {}).pipe(
-      catchError(() => of(null)),
-      map(() => undefined),
-      finalize(() => this.clearSession()),
-    );
+  /** Chỉ xóa phiên cục bộ khi backend đã xác nhận đăng xuất. */
+  logout(): Observable<boolean> {
+    return defer(() => {
+      this.logoutInFlight$ ??= defer(() => {
+        this.generation++;
+        this.logoutStarted.next();
+        return this.http.post(`${AUTH_API}/logout`, {}).pipe(
+          map(() => {
+            this.clearSession();
+            return true;
+          }),
+          catchError(() => {
+            this.notifications.show('Chưa đăng xuất được. Vui lòng thử lại.', 'error');
+            return of(false);
+          }),
+        );
+      }).pipe(
+        finalize(() => (this.logoutInFlight$ = null)),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+      return this.logoutInFlight$;
+    });
   }
 
   clearSession(): void {
@@ -107,16 +148,22 @@ export class AuthService {
   }
 
   private changeContext(path: string, body: object): Observable<AuthPayload> {
-    return this.http.post<ApiSuccess<AuthPayload>>(`${AUTH_API}/${path}`, body).pipe(
-      map((response) => response.data),
-      tap((payload) => {
-        this.generation++;
-        // Đăng nhập mới: danh sách của lần đăng nhập trước không còn giá trị.
-        if (path === 'login') forgetTenants();
-        this.apply(payload);
-        this.tabContextState.set(contextOf(payload));
-      }),
-    );
+    return defer(() => {
+      if (this.logoutInFlight$) return EMPTY;
+      const startedAt = this.generation;
+      return this.http.post<ApiSuccess<AuthPayload>>(`${AUTH_API}/${path}`, body).pipe(
+        takeUntil(this.logoutStarted),
+        filter(() => startedAt === this.generation),
+        map((response) => response.data),
+        tap((payload) => {
+          this.generation++;
+          // Đăng nhập mới: danh sách của lần đăng nhập trước không còn giá trị.
+          if (path === 'login') forgetTenants();
+          this.apply(payload);
+          this.tabContextState.set(contextOf(payload));
+        }),
+      );
+    });
   }
 
   private acceptRefresh(payload: AuthPayload, startedAt: number): RefreshResult {

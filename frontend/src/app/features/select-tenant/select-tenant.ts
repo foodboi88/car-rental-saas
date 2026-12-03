@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { finalize } from 'rxjs';
 
 import { toApiError } from '../../core/auth/api-error';
 import { nextRouteFor, ROUTES } from '../../core/auth/auth-routing';
@@ -29,11 +30,10 @@ export class SelectTenant {
 
     this.errorMessage.set(null);
     this.pendingTenantId.set(tenant.tenantId);
-    this.auth.selectTenant(tenant.tenantId).subscribe({
+    this.auth.selectTenant(tenant.tenantId).pipe(finalize(() => this.pendingTenantId.set(null))).subscribe({
       next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
       error: (error: unknown) => {
         const apiError = toApiError(error);
-        this.pendingTenantId.set(null);
         this.errorMessage.set(apiError.message);
         if (apiError.status === 403) {
           this.rejectedTenantIds.update((ids) => new Set([...ids, tenant.tenantId]));
@@ -43,6 +43,8 @@ export class SelectTenant {
   }
 
   logout(): void {
-    this.auth.logout().subscribe(() => void this.router.navigateByUrl(ROUTES.login));
+    this.auth.logout().subscribe((loggedOut) => {
+      if (loggedOut) void this.router.navigateByUrl(ROUTES.login);
+    });
   }
 }

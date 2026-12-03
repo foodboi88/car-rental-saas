@@ -1,6 +1,7 @@
 import { Component, computed, inject, isDevMode, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { finalize } from 'rxjs';
 
 import { toApiError } from '../../core/auth/api-error';
 import { nextRouteFor } from '../../core/auth/auth-routing';
@@ -9,15 +10,15 @@ import { LogoutReason } from '../../core/models/auth.models';
 import { Icon } from '../../shared/icon/icon';
 import { ThemeToggle } from '../../shared/theme-toggle/theme-toggle';
 
+/** Giá trị được Angular CLI cung cấp theo cấu hình build. */
+declare const CAR_RENTAL_DEMO_PASSWORD: string | null;
+
 interface DemoAccount {
   label: string;
   email: string;
 }
 
-/**
- * Tài khoản mẫu của seed V2 và dữ liệu thử trong README (chỉ hiện khi chạy dev). Bấm để điền email;
- * mật khẩu không nằm trong code, xem README gốc.
- */
+/** Tài khoản mẫu của seed V2 và dữ liệu thử trong README. */
 const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Super Admin', email: 'superadmin@carrental.vn' },
   { label: 'Chủ 2 nhà xe', email: 'admin@rentcarhanoi.vn' },
@@ -59,15 +60,17 @@ export class Login {
   readonly errorMessage = signal<string | null>(null);
   private readonly serverFieldErrors = signal<Record<string, string>>({});
 
+  // Dev server đang chạy có thể chưa nạp cấu hình mới trong angular.json.
+  protected readonly demoPassword = typeof CAR_RENTAL_DEMO_PASSWORD === 'string' ? CAR_RENTAL_DEMO_PASSWORD : '';
   readonly demoAccounts = isDevMode() ? DEMO_ACCOUNTS : [];
   readonly notice = computed(() => {
     const reason = this.route.snapshot.queryParamMap.get('reason');
     return reason && reason in LOGOUT_REASON_MESSAGES ? LOGOUT_REASON_MESSAGES[reason as LogoutReason] : null;
   });
 
-  /** Điền email của tài khoản mẫu; người dùng tự nhập mật khẩu. */
   fillAccount(account: DemoAccount): void {
-    this.form.patchValue({ email: account.email });
+    this.form.patchValue({ email: account.email, password: this.demoPassword });
+    this.serverFieldErrors.set({});
     this.errorMessage.set(null);
   }
 
@@ -89,11 +92,10 @@ export class Login {
 
     const { email, password } = this.form.getRawValue();
     this.submitting.set(true);
-    this.auth.login(email.trim(), password).subscribe({
+    this.auth.login(email.trim(), password).pipe(finalize(() => this.submitting.set(false))).subscribe({
       next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
       error: (error: unknown) => {
         const apiError = toApiError(error);
-        this.submitting.set(false);
         this.serverFieldErrors.set(apiError.fields);
         // Lỗi theo ô đã hiện cạnh ô nhập, chỉ hiện thông báo chung khi không có lỗi theo ô.
         this.errorMessage.set(Object.keys(apiError.fields).length ? null : apiError.message);

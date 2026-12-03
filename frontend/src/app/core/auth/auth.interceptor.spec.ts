@@ -96,6 +96,40 @@ describe('authInterceptor', () => {
   });
 
   describe('token hết hạn', () => {
+    it('should ignore an expired response from the previous tenant without refreshing or retrying', () => {
+      loginAs();
+      const outcome = callProtected();
+      const previousRequest = http.expectOne(PROTECTED_URL);
+      auth.selectTenant('B').subscribe();
+      http.expectOne(`${AUTH_API}/select-tenant`).flush(success(authPayload({
+        accessToken: 'token-b', user: { ...tenantUser, tenantId: 'B' },
+      })));
+
+      previousRequest.flush(failure('AUTH_TOKEN_EXPIRED', 'x'), UNAUTHORIZED);
+
+      http.expectNone(`${AUTH_API}/refresh-token`);
+      http.expectNone(PROTECTED_URL);
+      expect(outcome.error?.status).toBe(401);
+      expect(auth.accessToken()).toBe('token-b');
+    });
+
+    it('should keep the new session if a previous refresh fails after switching tenants', () => {
+      loginAs();
+      callProtected();
+      http.expectOne(PROTECTED_URL).flush(failure('AUTH_TOKEN_EXPIRED', 'x'), UNAUTHORIZED);
+      const previousRefresh = http.expectOne(`${AUTH_API}/refresh-token`);
+      auth.selectTenant('B').subscribe();
+      http.expectOne(`${AUTH_API}/select-tenant`).flush(success(authPayload({
+        accessToken: 'token-b', user: { ...tenantUser, tenantId: 'B' },
+      })));
+
+      previousRefresh.flush(failure('TENANT_ACCESS_DENIED', 'x'), FORBIDDEN);
+
+      expect(auth.accessToken()).toBe('token-b');
+      expect(router.navigate).not.toHaveBeenCalled();
+      http.expectNone(PROTECTED_URL);
+    });
+
     it('should_refresh_once_and_retry_once_when_the_context_is_unchanged', () => {
       loginAs();
       const outcome = callProtected();

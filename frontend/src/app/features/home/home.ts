@@ -52,6 +52,7 @@ export class Home {
   }
 
   refreshToken(): void {
+    const startedAt = this.auth.authGeneration();
     this.errorMessage.set(null);
     this.refreshing.set(true);
     this.auth.refresh().subscribe({
@@ -66,6 +67,7 @@ export class Home {
       },
       error: (error: unknown) => {
         this.refreshing.set(false);
+        if (startedAt !== this.auth.authGeneration()) return;
         const status = error instanceof HttpErrorResponse ? error.status : -1;
         const action = resolveAuthErrorAction(status, toApiError(error).code, 'refresh');
         if (action.kind === 'pass-through') {

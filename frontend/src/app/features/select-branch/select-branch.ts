@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { finalize } from 'rxjs';
 
 import { toApiError } from '../../core/auth/api-error';
 import { nextRouteFor, ROUTES } from '../../core/auth/auth-routing';
@@ -30,11 +31,10 @@ export class SelectBranch {
 
     this.errorMessage.set(null);
     this.pendingBranchId.set(branch.branchId);
-    this.auth.switchBranch(branch.branchId).subscribe({
+    this.auth.switchBranch(branch.branchId).pipe(finalize(() => this.pendingBranchId.set(null))).subscribe({
       next: () => void this.router.navigateByUrl(nextRouteFor(this.auth.session())),
       error: (error: unknown) => {
         const apiError = toApiError(error);
-        this.pendingBranchId.set(null);
         this.errorMessage.set(apiError.message);
         if (apiError.status === 403) {
           this.rejectedBranchIds.update((ids) => new Set([...ids, branch.branchId]));
@@ -48,6 +48,8 @@ export class SelectBranch {
   }
 
   logout(): void {
-    this.auth.logout().subscribe(() => void this.router.navigateByUrl(ROUTES.login));
+    this.auth.logout().subscribe((loggedOut) => {
+      if (loggedOut) void this.router.navigateByUrl(ROUTES.login);
+    });
   }
 }

@@ -7,6 +7,19 @@
   <p class="alert alert-error" role="alert">{{ message }}</p>
 }
 
+@if (currentBranchUnavailable()) {
+  <div class="alert alert-info">
+    Chi nhánh bạn đang làm việc đã ngừng hoạt động.
+    @if (canChangeBranch()) {
+      <a [routerLink]="selectBranchPath">Chọn chi nhánh khác</a>
+    } @else {
+      <button type="button" class="btn btn-ghost" [disabled]="resettingBranch()" (click)="resetBranch()">
+        {{ resettingBranch() ? 'Đang cập nhật…' : 'Tiếp tục ở cấp nhà xe' }}
+      </button>
+    }
+  </div>
+}
+
 @if (loading()) {
   <div class="panel panel-pad" role="status">Đang tải chi nhánh…</div>
 } @else if (detail(); as branch) {
@@ -19,13 +32,6 @@
     </div>
     <a class="btn btn-ghost" [routerLink]="['/branches', branch.id, 'edit']">Chỉnh sửa</a>
   </header>
-
-  @if (isCurrent() && !branch.isActive) {
-    <div class="alert alert-info">
-      Chi nhánh bạn đang làm việc đã ngừng hoạt động.
-      <a [routerLink]="selectTenantPath">Chọn lại nhà xe và chi nhánh</a>
-    </div>
-  }
 
   <section class="panel panel-pad" aria-label="Thông tin chi nhánh">
     <dl class="branch-info">

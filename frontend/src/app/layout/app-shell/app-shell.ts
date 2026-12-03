@@ -109,7 +109,9 @@ export class AppShell {
 
   logout(): void {
     this.closeAll();
-    this.auth.logout().subscribe(() => void this.router.navigateByUrl(ROUTES.login));
+    this.auth.logout().subscribe((loggedOut) => {
+      if (loggedOut) void this.router.navigateByUrl(ROUTES.login);
+    });
   }
 
   @HostListener('document:keydown.escape')

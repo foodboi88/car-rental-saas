@@ -18,6 +18,9 @@
           "options": {
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
+            "define": {
+              "CAR_RENTAL_DEMO_PASSWORD": "null"
+            },
             "assets": [
               {
                 "glob": "**/*",
@@ -45,6 +48,9 @@
               "outputHashing": "all"
             },
             "development": {
+              "define": {
+                "CAR_RENTAL_DEMO_PASSWORD": "\"Hieudvt@123\""
+              },
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
