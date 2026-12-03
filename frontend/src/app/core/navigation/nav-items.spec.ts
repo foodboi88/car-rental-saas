@@ -43,6 +43,8 @@ describe('visibleNavItems', () => {
     const user = userInfo({ permissions: ['branch:manage', 'account:manage', 'report:view_revenue'] });
 
     expect(labels(user)).toEqual(['Tổng quan', 'Chi nhánh', 'Người dùng', 'Báo cáo', 'Thiết bị đăng nhập']);
+    expect(visibleNavItems(user).find((item) => item.permission === 'branch:manage')?.path).toBe('/branches');
+    expect(visibleNavItems(user).find((item) => item.permission === 'account:manage')?.path).toBe('/users');
   });
 
   it('should_show_only_overview_and_devices_when_permissions_are_null_for_a_tenant_user', () => {

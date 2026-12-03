@@ -1,0 +1,70 @@
+<a class="link-back" routerLink="/branches">Về danh sách chi nhánh</a>
+
+@if (notice(); as message) {
+  <p class="alert alert-success" role="status">{{ message }}</p>
+}
+@if (errorMessage(); as message) {
+  <p class="alert alert-error" role="alert">{{ message }}</p>
+}
+
+@if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải chi nhánh…</div>
+} @else if (detail(); as branch) {
+  <header class="page-head-row">
+    <div class="page-head">
+      <h1 class="page-title">{{ branch.name }}</h1>
+      <span class="chip" [class.chip-ok]="branch.isActive" [class.chip-danger]="!branch.isActive">
+        {{ branch.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động' }}
+      </span>
+    </div>
+    <a class="btn btn-ghost" [routerLink]="['/branches', branch.id, 'edit']">Chỉnh sửa</a>
+  </header>
+
+  @if (isCurrent() && !branch.isActive) {
+    <div class="alert alert-info">
+      Chi nhánh bạn đang làm việc đã ngừng hoạt động.
+      <a [routerLink]="selectTenantPath">Chọn lại nhà xe và chi nhánh</a>
+    </div>
+  }
+
+  <section class="panel panel-pad" aria-label="Thông tin chi nhánh">
+    <dl class="branch-info">
+      <div><dt>Địa chỉ</dt><dd>{{ branch.address || 'Chưa có' }}</dd></div>
+      <div>
+        <dt>Số điện thoại</dt>
+        <dd>
+          @if (branch.phone) { <a [href]="'tel:' + branch.phone">{{ branch.phone }}</a> }
+          @else { Chưa có }
+        </dd>
+      </div>
+      <div><dt>Email</dt><dd>{{ branch.email || 'Chưa có' }}</dd></div>
+      <div><dt>Số xe</dt><dd>{{ branch.vehicleCount }}</dd></div>
+      <div><dt>Ngày tạo</dt><dd>{{ (branch.createdAt | date:'dd/MM/yyyy') || 'Chưa có' }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="branch-actions" aria-label="Thay đổi trạng thái chi nhánh">
+    @if (pending(); as action) {
+      <div class="confirm">
+        @switch (action) {
+          @case ('remove') { <p>Xóa sẽ chuyển chi nhánh sang ngừng hoạt động. Chi nhánh vẫn còn trong danh sách.</p> }
+          @case ('pause') { <p>Bạn muốn tạm ngưng chi nhánh này?</p> }
+          @case ('activate') { <p>Bạn muốn kích hoạt chi nhánh này?</p> }
+        }
+        <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="confirm()">
+          {{ saving() ? 'Đang xử lý…' : 'Xác nhận' }}
+        </button>
+        <button type="button" class="btn btn-ghost" [disabled]="saving()" (click)="pending.set(null)">Hủy</button>
+      </div>
+    } @else {
+      <button type="button" class="btn btn-ghost" (click)="pending.set(branch.isActive ? 'pause' : 'activate')">
+        {{ branch.isActive ? 'Tạm ngưng' : 'Kích hoạt' }}
+      </button>
+      @if (branch.isActive) {
+        <button type="button" class="btn btn-danger" (click)="pending.set('remove')">Xóa chi nhánh</button>
+      }
+    }
+  </section>
+} @else {
+  <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+}

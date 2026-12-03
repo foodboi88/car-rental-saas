@@ -35,7 +35,7 @@ FE cũ (Angular 21, viết 19–20/10/2026) chạy với backend `dynamic-rbac` 
 Chỉ thư mục `frontend/` và file plan này. Không sửa backend.
 
 ## Non-Goals
-- Quản lý người dùng của nhà xe, quản lý chi nhánh: giai đoạn 4, plan riêng (còn theo dõi F16, F18).
+- Quản lý chi nhánh và tra cứu người dùng thuộc giai đoạn 4A–4B, xem mục 14–15. Thao tác ghi của Người dùng theo dõi F16, F18.
 - Xe, khách hàng, đơn thuê: backend chưa có API.
 - Modal đăng nhập lại tại chỗ (biên bản họp 22/10): chờ Hiếu chốt Q10, xem R1.
 - Sửa backend, kể cả ca gỡ chủ đồng thời (R7).
@@ -298,7 +298,8 @@ Component ──gọi──> Feature service (TenantService, SuperAdminUserServi
 | | T18 Thêm/gỡ chủ | T15, T17 | |
 | | T19 Dọn code cũ | T13, T16, T18 | |
 | | T20 Chạy thử toàn bộ, ghi kết quả | T10, T11, T19 | |
-| 4. Sau | Người dùng, chi nhánh | T20 + nhánh đồng đội ổn định | Plan riêng |
+| 4A. Chi nhánh | T21–T24, xem mục 14 | T20 | Quản lý chi nhánh qua sáu API |
+| 4B. Người dùng | T25–T27, xem mục 15 | Auth giai đoạn 2 | Tra cứu danh sách và chi tiết theo nhà xe |
 
 ```
 T01 ─┬─ T02
@@ -554,6 +555,44 @@ Chỉ chạy local. Code nằm trên `integration/2026-12`; commit theo từng g
 
 # 13. Future Improvements
 
-- Giai đoạn 4: màn người dùng và chi nhánh khi nhánh đồng đội ổn định (theo dõi F16, F18).
+- Hoàn thiện thao tác ghi của màn Người dùng sau khi chốt F16, F18.
 - Modal đăng nhập lại tại chỗ nếu Hiếu chốt (Q10, R1).
 - Build production và cấu hình Nginx theo `Architecture-Diagram.md`.
+
+# 14. Giai đoạn 4A — Quản lý chi nhánh
+
+**Phạm vi ngày 03/12/2026** — Tiếp tục cách A. Hoàn thành một luồng chi nhánh từ điều hướng đến API và test. Dùng [onboarding mục 9.3](../../overviews/onboarding.md#93-module-quản-lý-chi-nhánh-branch-management) cho bố cục mobile và DTO/controller trên `integration/2026-12` cho hợp đồng. Phạm vi là frontend Chi nhánh. GPS, danh sách xe, quota theo gói và màn chỉ đọc của STAFF/SALE cần thêm dữ liệu hoặc API phù hợp.
+
+| API dưới `/api/v1/branches` | Hợp đồng |
+|---|---|
+| `GET /` | `page` từ 0, `size` mặc định 10, `keyword` theo tên hoặc số điện thoại, `isActive` tùy chọn. Chuẩn hóa `Page` (`content`, `number`, `size`, `totalElements`, `totalPages`, `last`) sang `PageResponse`. |
+| `GET /{id}` | `id`, `name`, `address`, `phone`, `email`, `isActive`, `vehicleCount`, `createdAt`, `updatedAt`, `version`. Trường liên hệ có thể `null`. |
+| `POST /`, `PUT /{id}` | Tên bắt buộc ≤ 255 ký tự sau trim, địa chỉ ≤ 500, điện thoại tùy chọn theo `^(0\|\+84)[0-9]{8,10}$`, email tùy chọn đúng định dạng và ≤ 255 theo schema. Trường tùy chọn trống gửi `null` để xóa khi sửa. PUT gửi `version` từ GET chi tiết. Thành công HTTP 200, trả Chi nhánh. |
+| `PATCH /{id}/status`, `DELETE /{id}` | PATCH gửi `{ isActive }`. Cả hai trả 200, `data` có thể vắng. GET lại chi tiết sau thành công. DELETE đánh dấu ngừng hoạt động và có kiểm tra xe/đơn thuê riêng. |
+
+| Task | Đầu ra và tiêu chí |
+|---|---|
+| T21 · Hợp đồng và danh sách | `core/models/branch.models.ts`, `features/branches/branch.service.ts`, `branch-list/`, route và menu `/branches`. Dùng lại token UI, interceptor và quyền `branch:manage`. Yêu cầu tenant đã chọn, cho phép chủ nhà xe chưa có chi nhánh tạo chi nhánh đầu tiên. Danh sách dạng thẻ có tải/rỗng/lỗi, lọc và phân trang. Tìm/lọc quay lại trang đầu và hủy request cũ. |
+| T22 · Tạo và sửa | `branch-form/` dùng `NonNullableFormBuilder`, các trường ban đầu rỗng và điền từ GET ở chế độ sửa. Dùng cùng form ở `/branches/new` và `/branches/:branchId/edit`. Lỗi validation hiển thị theo ô. Khi bản sửa đã cũ, giữ dữ liệu đang nhập và cho tải lại bản mới có xác nhận. BE quyết định lỗi quota/trùng tên bằng mã thực tế `ERR_400`. |
+| T23 · Chi tiết và trạng thái | `branch-detail/` hiển thị thông tin và số xe. Tạm ngưng, kích hoạt và xóa đều hỏi xác nhận. Hiện thông báo backend khi còn xe hoặc đơn chưa hoàn tất. Sau sửa/xóa, lấy lại dữ liệu để đồng bộ trạng thái và `version`. Chi nhánh đang chọn vừa ngừng hoạt động cần thông báo chọn lại ngữ cảnh. |
+| T24 · Xác minh | Chạy `ng test --watch=false` và `ng build`. Kiểm các request và body bằng `HttpTestingController`, guard/menu, form `version` và lỗi theo ô, xác nhận đổi trạng thái/xóa. Smoke UI local với backend có sẵn nếu truy cập được, gồm kịch bản 10 dùng danh sách chi nhánh làm request theo nhà xe. Dùng dữ liệu thử riêng và khôi phục nhà xe sau ca khóa. |
+
+**Kết quả 03/12/2026** — T21–T23 đã triển khai. `ng build` đạt và `ng test --watch=false` đạt **216/216** trên 25 suite. Qua proxy local, API danh sách và chi tiết trả 200. Kịch bản 10 xác nhận ở hai lớp. Backend trả `403 TENANT_ACCESS_DENIED` sau khi khóa nhà xe thử T03 và cho chọn lại nhà xe hợp lệ. Spec dùng interceptor thật xác nhận chuyển về `/select-tenant` và giữ phiên. Nhà xe thử T03 đã được mở lại và kiểm tra trạng thái. Công cụ trình duyệt local không kết nối được, nên lượt này chưa nghiệm thu trực quan hoặc đo bố cục responsive trên trình duyệt.
+
+**Kiểm tra bổ sung trên Edge 03/12/2026** — Cổng 4200 vẫn phục vụ bản cũ, nên chạy working tree trên `localhost:4201`. Chọn nhà xe thử T03, mở danh sách và chi tiết, mở form rồi lưu chi nhánh Thủ Đức với giá trị hiện có. Kiểm tra xác nhận tạm ngưng, cảnh báo khi chi nhánh đang chọn ngừng hoạt động, sau đó kích hoạt lại và xác nhận trạng thái được khôi phục. Tạo/xóa qua UI và kịch bản 10 trên trình duyệt chưa chạy trong lượt này.
+
+**Kiểm tra tiếp trên Edge 03/12/2026** — Tạo chi nhánh mẫu `UI-SMOKE-4A-0312` trong RentCar Hà Nội. Xóa qua UI chuyển mẫu sang Ngừng hoạt động. Mẫu vẫn có trong danh sách và xuất hiện đúng khi lọc trạng thái này. Kịch bản 10 đạt khi đăng nhập trực tiếp trên `4201`: Super Admin khóa T03, người dùng đang ở T03 mở Chi nhánh thì về `/select-tenant`, chọn lại T03 bị từ chối, chọn RentCar Hà Nội thành công và vào màn chọn chi nhánh. T03 đã được mở lại. Trong lần thử chuyển phiên từ `4200` sang `4201`, tab gặp giới hạn danh sách nhà xe dựa vào `sessionStorage` theo origin đã ghi ở T20, và hiển thị hướng dẫn đăng nhập lại. Chưa đo các breakpoint của kịch bản 18 trong lượt này.
+
+# 15. Giai đoạn 4B — Tra cứu người dùng của nhà xe
+
+**Phạm vi 03/12/2026** — Dùng API đọc hiện tại cho người đã chọn nhà xe và có `account:manage`. Các thao tác thêm, sửa, khóa và đặt lại mật khẩu chờ backend bảo vệ vai trò `TENANT_ADMIN` và thống nhất cách xử lý tài khoản dùng chung (F16, F18). Bộ lọc vai trò chờ API danh mục vai trò của nhà xe.
+
+| Task | Đầu ra và tiêu chí |
+|---|---|
+| T25 · Danh sách | Kích hoạt menu Người dùng và route `/users` có guard. `GET /api/v1/users` dùng `page` bắt đầu từ 0, `size=10`, `keyword` đã trim và `isActive` tùy chọn. Chuẩn hóa `Page` gốc của Spring. Thẻ người dùng hiện tên, SĐT nếu có, vai trò, trạng thái và số bản ghi phân công chi nhánh theo API. Đổi tìm kiếm/lọc quay về trang 1, bỏ request cũ. |
+| T26 · Chi tiết | `/users/:userId` dùng `GET /api/v1/users/{id}`. Hiện họ tên, email, SĐT, vai trò, trạng thái tài khoản, các chi nhánh đang được phân công và thời điểm tham gia/đăng nhập. Dùng danh sách phân công từ API, vì vai trò như chủ nhà xe có thể có quyền xem chi nhánh qua role dù danh sách này trống. `404` hiển thị thông báo nếu người đó đã rời nhà xe. |
+| T27 · Kiểm chứng | Build và chạy toàn bộ test. Kiểm mapping phân trang, lọc `isActive=false`, điều hướng theo quyền, lần tải chồng nhau và chi tiết `404`. Kiểm tra API local danh sách, tìm kiếm và chi tiết nếu backend đang chạy. |
+
+**Kết quả 03/12/2026** — T25–T27 hoàn tất trong phạm vi tra cứu. `ng build` đạt, `ng test --watch=false` đạt **220/220** trên 27 suite. API qua proxy local trả 200 khi phân trang, tìm email, lọc trạng thái và đọc chi tiết. ID không tồn tại trả 404. Chưa nghiệm thu giao diện trực quan trên trình duyệt.
+
+**Kiểm tra bổ sung trên Edge 03/12/2026** — Trên `localhost:4201`, danh sách Người dùng của nhà xe thử tải được. Tìm theo SĐT trả về một tài khoản, trang chi tiết hiện vai trò và đúng chi nhánh phân công. Lọc Đã khóa trên nhà xe thử hiển thị trạng thái rỗng như mong đợi.

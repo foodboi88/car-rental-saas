@@ -6,7 +6,7 @@ import { ActivatedRouteSnapshot, CanActivateFn, provideRouter, RouterStateSnapsh
 import { AuthPayload } from '../models/auth.models';
 import { authPayload, BRANCH_1, success, TENANT_A } from '../testing/auth-fixtures';
 import { ROUTES } from './auth-routing';
-import { guestGuard, homeGuard, selectBranchGuard, selectTenantGuard, superAdminGuard } from './auth.guards';
+import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, viewTenantUsersGuard } from './auth.guards';
 import { AUTH_API, AuthService } from './auth.service';
 
 describe('auth guards', () => {
@@ -44,6 +44,25 @@ describe('auth guards', () => {
 
   it('should_let_guests_open_login', () => {
     expect(run(guestGuard)).toBe(true);
+  });
+
+  it('allows a tenant user with the permission to manage the first branch', () => {
+    loginAs(authPayload({ user: { tenantId: 'tenant-a', assignedBranches: [], permissions: ['branch:manage'] } }));
+    expect(run(manageBranchesGuard)).toBe(true);
+  });
+
+  it('redirects a user without the branch permission when opening the route directly', () => {
+    loginAs(fullSessionPayload());
+    expect(run(manageBranchesGuard)).toBe(ROUTES.home);
+  });
+
+  it('requires an active tenant selection and account:manage for the users page', () => {
+    loginAs(authPayload({ user: { tenantId: null, permissions: ['account:manage'] } }));
+    expect(run(viewTenantUsersGuard)).toBe(ROUTES.selectTenant);
+    loginAs(authPayload({ user: { tenantId: 'tenant-a', permissions: ['account:manage'] } }));
+    expect(run(viewTenantUsersGuard)).toBe(true);
+    loginAs(fullSessionPayload());
+    expect(run(viewTenantUsersGuard)).toBe(ROUTES.home);
   });
 
   it('should_send_a_logged_in_user_from_login_to_the_next_step', () => {

@@ -3,6 +3,8 @@ import { CanActivateFn, Router, UrlTree } from '@angular/router';
 
 import { nextRouteFor, ROUTES } from './auth-routing';
 import { AuthService } from './auth.service';
+import { BRANCH_MANAGE_PERMISSION } from '../models/branch.models';
+import { ACCOUNT_MANAGE_PERMISSION } from '../models/tenant-user.models';
 
 /** Chỉ cho vào khi chưa đăng nhập; đã có phiên thì đưa tới màn tiếp theo. */
 export const guestGuard: CanActivateFn = () => {
@@ -36,6 +38,22 @@ export const superAdminGuard: CanActivateFn = () => {
   if (!auth.session()) return router.parseUrl(ROUTES.login);
   return auth.isSuperAdmin() ? true : router.parseUrl(ROUTES.home);
 };
+
+export const manageBranchesGuard = requireTenantPermission(BRANCH_MANAGE_PERMISSION);
+export const viewTenantUsersGuard = requireTenantPermission(ACCOUNT_MANAGE_PERMISSION);
+
+function requireTenantPermission(permission: string): CanActivateFn {
+  return () => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    const user = auth.user();
+    if (!user) return router.parseUrl(ROUTES.login);
+    if (!auth.isSuperAdmin() && user.tenantId && user.permissions?.includes(permission)) {
+      return true;
+    }
+    return redirectToNextStep(auth, router);
+  };
+}
 
 /** Trang chủ: chỉ vào khi đã hoàn tất các bước chọn nhà xe và chi nhánh. */
 export const homeGuard: CanActivateFn = () => {

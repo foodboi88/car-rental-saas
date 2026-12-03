@@ -1,0 +1,79 @@
+<header class="page-head-row">
+  <div class="page-head">
+    <h1 class="page-title">Quản lý chi nhánh</h1>
+    @if (!loading() && !errorMessage() && result(); as data) {
+      <p class="muted">{{ data.totalElements }} chi nhánh</p>
+    }
+  </div>
+  <a class="btn btn-primary" routerLink="/branches/new">Thêm chi nhánh</a>
+</header>
+
+<form class="branch-filters" (ngSubmit)="search()" aria-label="Tìm và lọc chi nhánh">
+  <div class="field">
+    <label for="branch-keyword">Tìm chi nhánh</label>
+    <input id="branch-keyword" class="input" type="search" name="keyword" [ngModel]="keyword()" (ngModelChange)="keyword.set($event)"
+      placeholder="Tên hoặc số điện thoại" />
+  </div>
+  <div class="field">
+    <label for="branch-status">Trạng thái</label>
+    <select id="branch-status" class="input" name="status" [ngModel]="status()" (ngModelChange)="status.set($event); search()">
+      <option value="all">Tất cả</option>
+      <option value="active">Đang hoạt động</option>
+      <option value="inactive">Ngừng hoạt động</option>
+    </select>
+  </div>
+  <button type="submit" class="btn btn-primary">Tìm kiếm</button>
+</form>
+
+@if (loading()) {
+  <div class="branch-grid" aria-label="Đang tải chi nhánh" aria-busy="true">
+    @for (card of skeletonCards; track card) {
+      <div class="panel panel-pad">
+        <div class="skeleton branch-skeleton"></div>
+      </div>
+    }
+  </div>
+} @else if (errorMessage(); as error) {
+  <div class="panel panel-pad">
+    <p role="alert">{{ error }}</p>
+    <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+  </div>
+} @else if (result(); as data) {
+  @if (data.items.length) {
+    <div class="branch-grid">
+      @for (branch of data.items; track branch.id) {
+        <article class="panel panel-pad branch-card">
+          <header class="branch-card-head">
+            <h2>{{ branch.name }}</h2>
+            <span class="chip" [class.chip-ok]="branch.isActive" [class.chip-danger]="!branch.isActive">
+              {{ branch.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động' }}
+            </span>
+          </header>
+          <p>{{ branch.address || 'Chưa có địa chỉ' }}</p>
+          @if (branch.phone) {
+            <p><a [href]="'tel:' + branch.phone">{{ branch.phone }}</a></p>
+          }
+          @if (branch.email) {
+            <p>{{ branch.email }}</p>
+          }
+          <p>{{ branch.vehicleCount }} xe</p>
+          <a class="btn btn-ghost" [routerLink]="['/branches', branch.id]" [attr.aria-label]="'Xem chi tiết ' + branch.name">Xem chi tiết</a>
+        </article>
+      }
+    </div>
+  } @else {
+    <div class="panel empty">
+      <h2>{{ filtered() ? 'Không tìm thấy chi nhánh' : 'Chưa có chi nhánh' }}</h2>
+      @if (!filtered() && page() === 0) {
+        <a class="btn btn-primary" routerLink="/branches/new">Thêm chi nhánh đầu tiên</a>
+      }
+    </div>
+  }
+  @if (page() > 0 || !data.isLast) {
+    <nav class="pager" aria-label="Phân trang chi nhánh">
+      <button class="btn btn-ghost" type="button" [disabled]="page() === 0" (click)="goTo(page() - 1)">Trang trước</button>
+      <span>Trang {{ page() + 1 }} / {{ data.totalPages || 1 }}</span>
+      <button class="btn btn-ghost" type="button" [disabled]="data.isLast" (click)="goTo(page() + 1)">Trang sau</button>
+    </nav>
+  }
+}

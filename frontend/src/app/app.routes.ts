@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { guestGuard, homeGuard, selectBranchGuard, selectTenantGuard, superAdminGuard } from './core/auth/auth.guards';
+import { guestGuard, homeGuard, manageBranchesGuard, selectBranchGuard, selectTenantGuard, superAdminGuard, viewTenantUsersGuard } from './core/auth/auth.guards';
 
 export const routes: Routes = [
   // Màn trước đăng nhập: thẻ nằm giữa màn hình, không có khung ứng dụng.
@@ -41,6 +41,33 @@ export const routes: Routes = [
           {
             path: ':tenantId/edit',
             loadComponent: () => import('./features/tenants/tenant-form/tenant-form').then((m) => m.TenantForm),
+          },
+        ],
+      },
+      {
+        path: 'branches',
+        canActivate: [manageBranchesGuard],
+        children: [
+          { path: '', loadComponent: () => import('./features/branches/branch-list/branch-list').then((m) => m.BranchList) },
+          { path: 'new', loadComponent: () => import('./features/branches/branch-form/branch-form').then((m) => m.BranchForm) },
+          {
+            path: ':branchId/edit',
+            loadComponent: () => import('./features/branches/branch-form/branch-form').then((m) => m.BranchForm),
+          },
+          {
+            path: ':branchId',
+            loadComponent: () => import('./features/branches/branch-detail/branch-detail').then((m) => m.BranchDetail),
+          },
+        ],
+      },
+      {
+        path: 'users',
+        canActivate: [viewTenantUsersGuard],
+        children: [
+          { path: '', loadComponent: () => import('./features/users/user-list/user-list').then((m) => m.UserList) },
+          {
+            path: ':userId',
+            loadComponent: () => import('./features/users/user-detail/user-detail').then((m) => m.UserDetail),
           },
         ],
       },

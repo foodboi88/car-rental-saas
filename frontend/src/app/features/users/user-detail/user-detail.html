@@ -1,0 +1,49 @@
+<a class="link-back" routerLink="/users">Về danh sách người dùng</a>
+@if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải thông tin người dùng…</div>
+} @else if (errorMessage(); as message) {
+  <div class="panel panel-pad">
+    <p role="alert">{{ notFound() ? 'Không tìm thấy người dùng trong nhà xe này.' : message }}</p>
+    @if (!notFound()) {
+      <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+    }
+  </div>
+} @else if (detail(); as user) {
+  <header class="page-head">
+    <h1 class="page-title">{{ user.fullname }}</h1>
+    <div class="chips">
+      <span class="chip">{{ user.role.name }}</span>
+      <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
+        {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
+      </span>
+    </div>
+  </header>
+
+  <div class="stack">
+    <section class="panel panel-pad">
+      <h2 class="section-title">Thông tin tài khoản</h2>
+      <dl class="user-fields">
+        <div><dt>Email</dt><dd>{{ user.email }}</dd></div>
+        <div><dt>Số điện thoại</dt><dd>{{ user.phone || 'Chưa có' }}</dd></div>
+        <div><dt>Tham gia nhà xe</dt><dd>{{ (user.joinedAt | date:'dd/MM/yyyy') || 'Chưa có' }}</dd></div>
+        <div><dt>Đăng nhập gần nhất</dt><dd>{{ (user.lastLoginAt | date:'dd/MM/yyyy HH:mm') || 'Chưa có' }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel panel-pad">
+      <h2 class="section-title">Chi nhánh được phân công</h2>
+      @if (user.assignedBranches.length) {
+        <ul class="assignments">
+          @for (branch of user.assignedBranches; track branch.branchId) {
+            <li>
+              <strong>{{ branch.branchName }}</strong>
+              @if (branch.address) { <p class="muted">{{ branch.address }}</p> }
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="muted">Chưa có phân công theo chi nhánh.</p>
+      }
+    </section>
+  </div>
+}

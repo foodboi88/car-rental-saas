@@ -1,0 +1,67 @@
+<header class="page-head">
+  <h1 class="page-title">Người dùng</h1>
+  @if (!loading() && !errorMessage() && result(); as data) {
+    <p class="muted">{{ data.totalElements }} người dùng</p>
+  }
+</header>
+
+<form class="user-filters" (ngSubmit)="search()" aria-label="Tìm và lọc người dùng">
+  <div class="field">
+    <label for="user-keyword">Tìm người dùng</label>
+    <input id="user-keyword" class="input" name="keyword" type="search" placeholder="Họ tên, email hoặc SĐT"
+      [ngModel]="keyword()" (ngModelChange)="keyword.set($event)" />
+  </div>
+  <div class="field">
+    <label for="user-status">Trạng thái tài khoản</label>
+    <select id="user-status" class="input" name="status" [ngModel]="status()" (ngModelChange)="status.set($event); search()">
+      <option value="all">Tất cả</option>
+      <option value="active">Đang hoạt động</option>
+      <option value="locked">Đã khóa</option>
+    </select>
+  </div>
+  <button type="submit" class="btn btn-primary">Tìm kiếm</button>
+</form>
+
+<section class="panel" aria-label="Danh sách người dùng" [attr.aria-busy]="loading()">
+  @if (loading()) {
+    <div class="panel-pad" role="status" aria-label="Đang tải người dùng">
+      @for (row of skeletonRows; track row) { <div class="skeleton user-skeleton"></div> }
+    </div>
+  } @else if (errorMessage(); as message) {
+    <div class="panel-pad">
+      <p role="alert">{{ message }}</p>
+      <button type="button" class="btn btn-ghost" (click)="retry()">Thử lại</button>
+    </div>
+  } @else if (result(); as data) {
+    @if (data.items.length) {
+      <ul class="user-list">
+        @for (user of data.items; track user.id) {
+          <li>
+            <a class="user-row" [routerLink]="['/users', user.id]">
+              <div>
+                <strong>{{ user.fullname }}</strong>
+                @if (user.phone) { <p class="muted">{{ user.phone }}</p> }
+              </div>
+              <div class="user-tags">
+                @if (user.roleName || user.roleCode; as role) { <span class="chip">{{ role }}</span> }
+                <span class="chip" [class.chip-ok]="user.isActive" [class.chip-danger]="!user.isActive">
+                  {{ user.isActive ? 'Đang hoạt động' : 'Đã khóa' }}
+                </span>
+              </div>
+              <span class="muted">{{ user.assignedBranchCount }} phân công chi nhánh</span>
+            </a>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="empty">{{ filtered() ? 'Không tìm thấy người dùng phù hợp.' : 'Chưa có người dùng trong nhà xe.' }}</p>
+    }
+    @if (data.pageNumber > 0 || !data.isLast) {
+      <nav class="pager" aria-label="Phân trang người dùng">
+        <button type="button" class="btn btn-ghost" [disabled]="data.pageNumber === 0" (click)="load(data.pageNumber - 1)">Trang trước</button>
+        <span>Trang {{ data.pageNumber + 1 }} / {{ data.totalPages || 1 }}</span>
+        <button type="button" class="btn btn-ghost" [disabled]="data.isLast" (click)="load(data.pageNumber + 1)">Trang sau</button>
+      </nav>
+    }
+  }
+</section>

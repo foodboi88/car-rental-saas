@@ -1,4 +1,6 @@
 import { SUPER_ADMIN_ROLE, UserInfo } from '../models/auth.models';
+import { BRANCH_MANAGE_PERMISSION } from '../models/branch.models';
+import { ACCOUNT_MANAGE_PERMISSION } from '../models/tenant-user.models';
 import { IconName } from '../../shared/icon/icon-paths';
 
 export interface NavItem {
@@ -17,8 +19,8 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Tổng quan', icon: 'home', path: '/home' },
   { label: 'Nhà xe', icon: 'building', path: '/tenants', superAdminOnly: true },
-  { label: 'Chi nhánh', icon: 'branch', permission: 'branch:manage' },
-  { label: 'Người dùng', icon: 'users', permission: 'account:manage' },
+  { label: 'Chi nhánh', icon: 'branch', path: '/branches', permission: BRANCH_MANAGE_PERMISSION },
+  { label: 'Người dùng', icon: 'users', path: '/users', permission: ACCOUNT_MANAGE_PERMISSION },
   { label: 'Xe', icon: 'car', permission: 'vehicle:read' },
   { label: 'Khách hàng', icon: 'user', permission: 'booking:read' },
   { label: 'Đơn thuê', icon: 'calendar', permission: 'booking:read' },

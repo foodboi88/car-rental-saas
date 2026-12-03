@@ -1,0 +1,25 @@
+:host {
+  overflow-wrap: anywhere;
+}
+
+.user-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.user-fields dt {
+  color: var(--muted);
+}
+
+.user-fields dd {
+  margin: 4px 0 0;
+}
+
+.assignments {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
