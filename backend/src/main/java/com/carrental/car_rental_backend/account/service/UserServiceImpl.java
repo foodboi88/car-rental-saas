@@ -163,27 +163,30 @@ public class UserServiceImpl implements UserService  {
 
         Role existRole = this.getAndValidateAssignableRole(request.getRoleId(), tenantId);
 
-        Optional<User> userOpt = this.userRepository.findByEmailIgnoreCase(request.getEmail().trim());
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        Optional<User> userOpt = this.userRepository.findByEmailIgnoreCase(cleanEmail);
         if(userOpt.isPresent()){
             User existUser = userOpt.get();
             boolean existUserInTenant = this.userTenantRepository.existsByUserIdAndTenantId(existUser.getId(), tenantId);
+            if(Boolean.TRUE.equals(userOpt.get().getIsSuperAdmin())){
+                throw new AppException(ErrorCode.FORBIDDEN);
+            }        
             if(existUserInTenant){
                 throw new AppException(ErrorCode.BAD_REQUEST,"Nhân viên với email này đã tồn tại trong nhà xe");
             }
-            targetUser = existUser;
-
-        } else {
-            String hash = this.passwordEncoder.encode(request.getPassword());
-            User newUser = User.builder().
-            email(request.getEmail()).
-            passwordHash(hash). 
-            fullname(request.getFullName()). 
-            phone(request.getPhone()). 
-            avatarUrl(request.getAvatarUrl()). 
-            isActive(true). 
-            isSuperAdmin(false).build();   
-            targetUser = this.userRepository.save(newUser);
+            throw new AppException(ErrorCode.BAD_REQUEST, "Email đã tồn tại trong hệ thống");
         }
+
+        String hash = this.passwordEncoder.encode(request.getPassword());
+        User newUser = User.builder().
+        email(cleanEmail).
+        passwordHash(hash). 
+        fullname(request.getFullName()). 
+        phone(request.getPhone()). 
+        avatarUrl(request.getAvatarUrl()). 
+        isActive(true). 
+        isSuperAdmin(false).build();   
+        targetUser = this.userRepository.save(newUser);
 
         UserTenant userTenant = UserTenant.builder().
             userId(targetUser.getId()). 
@@ -263,11 +266,14 @@ public class UserServiceImpl implements UserService  {
         UserTenant userTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
             new AppException(ErrorCode.BAD_REQUEST)
         );
+
         this.ensureTargetNotTenantAdmin(userTenant.getRoleId(), tenantId);
 
         User user = this.userRepository.findById(userId).orElseThrow(() ->
             new AppException(ErrorCode.BAD_REQUEST)
         );
+
+        this.ensureUserModifiableByTenant(user);
 
         boolean checkVer = java.util.Objects.equals(user.getVersion(), request.getVersion());
         if(!checkVer){
@@ -284,7 +290,7 @@ public class UserServiceImpl implements UserService  {
             }
         }
 
-        if(request.getIsActive() == false){
+        if(Boolean.FALSE.equals(request.getIsActive())){
             user.setCurrentSessionId(null);
         }
 
@@ -364,11 +370,14 @@ public class UserServiceImpl implements UserService  {
         UserTenant userTenant = this.userTenantRepository.findByUserIdAndTenantId(userId, tenantId).orElseThrow(() -> 
             new AppException(ErrorCode.BAD_REQUEST)
         );
+        
         this.ensureTargetNotTenantAdmin(userTenant.getRoleId(), tenantId);
 
         User user = this.userRepository.findById(userId).orElseThrow(() -> 
             new AppException(ErrorCode.RESOURCE_NOT_FOUND)
         );
+
+        this.ensureUserModifiableByTenant(user);
 
         user.setIsActive(isActive);
         if(Boolean.FALSE.equals(isActive)){
@@ -464,6 +473,15 @@ public class UserServiceImpl implements UserService  {
         );
         if(RoleConstant.TENANT_ADMIN.equals(role.getCode())){
             throw new AppException(ErrorCode.FORBIDDEN, "Không thể chỉnh sửa tài khoản Quản trị viên nhà xe qua chức năng này");
+        }
+    }
+
+    private void ensureUserModifiableByTenant(User user){
+        if(Boolean.TRUE.equals(user.getIsSuperAdmin())){
+            throw new AppException(ErrorCode.FORBIDDEN);
+        }
+        if(this.userTenantRepository.findByUserId(user.getId()).size() > 1){
+            throw new AppException(ErrorCode.BAD_REQUEST);
         }
     }
 }
