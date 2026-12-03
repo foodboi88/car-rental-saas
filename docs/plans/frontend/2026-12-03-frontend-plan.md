@@ -501,7 +501,9 @@ T12–T19 viết và chạy unit test được song song giai đoạn 2. Chạy 
 
 **Tự động:** `npx ng build` và `npx ng test --watch=false` sau mỗi task.
 
-**Mốc T01:** _(ghi ở T01)_
+**Mốc T01 (03/12/2026):** `frontend/` lấy từ `e47aed8` (74 file). `npm ci` xong (Node 22.23.4, npm 10.9.9). `ng build` qua. `ng test --watch=false`: 17 file, **163/163 test đạt**, không có test lỗi gốc (test cũ dùng dữ liệu giả nên chưa lộ chỗ lệch API). Chạy `ng serve`: trang chủ `200`, `POST /api/v1/auth/login` qua proxy `4200 → 8080` trả `200` kèm cookie `refreshToken` (`Path=/api/v1/auth; Secure; HttpOnly; SameSite=Strict`).
+
+**Dữ liệu thử T03 (03/12/2026, DB `car_rental_integration`):** tạo nhà xe `RentCar Test 2` (`rentcar-test-2.vn`) với `admin@rentcarhanoi.vn` làm chủ (`201`). Đăng nhập `admin@rentcarhanoi.vn` trả `tenantId = null`, `availableTenants` = `hanoi.carrental.local`, `rentcar-test-2.vn` (đều `TENANT_ADMIN`). Chạy lại đoạn lệnh trong README trả `409 TENANT_DOMAIN_ALREADY_EXISTS` đúng như ghi.
 
 **Kết quả T20:** _(ghi ở T20)_
 
