@@ -29,6 +29,11 @@ export const routes: Routes = [
       { path: 'home', loadComponent: () => import('./features/home/home').then((m) => m.Home) },
       { path: 'sessions', loadComponent: () => import('./features/sessions/sessions').then((m) => m.Sessions) },
       {
+        path: 'tenant-profile',
+        canActivate: [tenantOwnerGuard],
+        loadComponent: () => import('./features/tenant-profile/tenant-profile').then((m) => m.TenantProfilePage),
+      },
+      {
         path: 'tenant-config',
         canActivate: [tenantOwnerGuard],
         loadComponent: () => import('./features/tenant-config/tenant-config').then((m) => m.TenantConfigPage),

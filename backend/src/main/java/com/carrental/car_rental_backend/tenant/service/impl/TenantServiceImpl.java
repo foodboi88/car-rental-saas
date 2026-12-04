@@ -33,6 +33,7 @@ import com.carrental.car_rental_backend.common.constant.RoleConstant;
 import com.carrental.car_rental_backend.common.enums.plan_tier.PlanTierTenant;
 import com.carrental.car_rental_backend.common.exception.AppException;
 import com.carrental.car_rental_backend.common.exception.ErrorCode;
+import com.carrental.car_rental_backend.security.context.TenantContext;
 import com.carrental.car_rental_backend.tenant.constant.DefaultRole;
 import com.carrental.car_rental_backend.tenant.dto.request.AddTenantAdminRequestDTO;
 import com.carrental.car_rental_backend.tenant.dto.request.CreateTenantRequestDTO;
@@ -181,6 +182,16 @@ public class TenantServiceImpl implements TenantService {
         .tenant(toResponse(tenant))
         .tenantAdmins(tenantAdmins)
         .build();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public TenantResponseDTO getTenantProfile() {
+    UUID tenantId = TenantContext.getTenantId();
+    if (tenantId == null) {
+      throw new AppException(ErrorCode.BAD_REQUEST);
+    }
+    return toResponse(findTenantOrThrow(tenantId));
   }
 
   @Override

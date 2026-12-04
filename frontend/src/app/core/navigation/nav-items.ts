@@ -23,6 +23,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Nhà xe', icon: 'building', path: '/tenants', superAdminOnly: true },
   { label: 'Chi nhánh', icon: 'branch', path: '/branches', permission: BRANCH_MANAGE_PERMISSION },
   { label: 'Người dùng', icon: 'users', path: '/users', permission: ACCOUNT_MANAGE_PERMISSION },
+  { label: 'Hồ sơ nhà xe', icon: 'building', path: '/tenant-profile', tenantOwnerOnly: true },
   { label: 'Cấu hình', icon: 'settings', path: '/tenant-config', tenantOwnerOnly: true },
   { label: 'Xe', icon: 'car', permission: 'vehicle:read' },
   { label: 'Khách hàng', icon: 'user', permission: 'booking:read' },

@@ -19,30 +19,6 @@
   margin-bottom: 16px;
 }
 
-.facts {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px 24px;
-}
-
-.facts div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.facts dt {
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-
 .section-head {
   display: flex;
   align-items: center;

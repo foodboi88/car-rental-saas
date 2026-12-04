@@ -30,8 +30,9 @@ describe('visibleNavItems', () => {
   });
 
   it('should_show_tenant_config_to_the_tenant_owner_only', () => {
-    expect(labels(userInfo({ roleCode: 'TENANT_ADMIN' }))).toContain('Cấu hình');
+    expect(labels(userInfo({ roleCode: 'TENANT_ADMIN' }))).toEqual(expect.arrayContaining(['Hồ sơ nhà xe', 'Cấu hình']));
     expect(labels(userInfo({ roleCode: 'STAFF' }))).not.toContain('Cấu hình');
+    expect(labels(userInfo({ roleCode: 'STAFF' }))).not.toContain('Hồ sơ nhà xe');
   });
 
   it('should_hide_tenant_management_from_tenant_users', () => {
