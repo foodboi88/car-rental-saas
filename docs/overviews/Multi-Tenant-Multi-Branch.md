@@ -359,8 +359,9 @@ SALE         → booking:read, booking:create, customer:create...
 ```
 
 * **Cách triển khai ở Backend:**
-  - Token JWT chứa danh sách quyền nguyên tử (Authorities) của User ứng với Tenant hiện tại.
-  - Sử dụng `@PreAuthorize("hasAuthority('booking:create')")` tại tầng Controller/Service để kiểm soát hành động.
+  - Token JWT chứa danh sách quyền nguyên tử (Authorities) của User ứng với Tenant hiện tại (được nạp động từ `roles` + `role_permissions` + `permissions` trong DB).
+  - Sử dụng `@PreAuthorize("hasAuthority('" + PermissionConstant.BOOKING_CREATE + "')")` tại tầng Controller cho mọi API nghiệp vụ nhân viên (tuyệt đối không hardcode `hasRole('STAFF')`/`hasRole('SALE')` để chủ nhà xe tự tạo custom role mà không cần sửa code/build lại).
+  - **Đồng bộ tự động danh mục `permissions` (Single Source of Truth):** Code khai báo quyền qua `PermissionConstant` + `SystemPermission` (enum đủ `code`, `name`, `category`, `description`) và đồng bộ tự động xuống bảng `permissions` lúc khởi động bằng `PermissionSyncRunner` (`ApplicationRunner` + PostgreSQL `INSERT ... ON CONFLICT (code) DO UPDATE`), chi tiết tại [JAVA_SPRING_CODE_CONVENTIONS.md](../tutorials/JAVA_SPRING_CODE_CONVENTIONS.md).
 
 ---
 
