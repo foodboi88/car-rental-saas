@@ -1,0 +1,71 @@
+:host {
+  display: block;
+}
+
+.dash {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.card {
+  align-items: flex-start;
+}
+
+.section-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+
+@media (min-width: 1024px) {
+  .dash {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.perm-table {
+  align-self: stretch;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.perm-table th,
+.perm-table td {
+  padding: 8px 10px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.perm-table thead th {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.perm-table .perm-group th {
+  padding-top: 16px;
+  color: var(--blue-text);
+}
+
+.perm-name {
+  display: block;
+  font-weight: 600;
+}
+
+.perm-code {
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.perm-table td:first-child {
+  width: 40%;
+}

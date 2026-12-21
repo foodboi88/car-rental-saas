@@ -1,0 +1,124 @@
+<a class="link-back" [routerLink]="isEdit ? ['/tenants', tenantId] : '/tenants'">
+  <app-icon name="arrowLeft" />{{ isEdit ? 'Về chi tiết nhà xe' : 'Về danh sách nhà xe' }}
+</a>
+
+<div class="page-head">
+  <h1 class="page-title">{{ title }}</h1>
+  @if (!isEdit) {
+    <p class="muted">Nhà xe mới dùng gói FREE, cấu hình vận hành mặc định, 3 vai trò có sẵn và ít nhất một chủ nhà xe.</p>
+  } @else {
+    <p class="muted">Chỉ sửa được tên, logo và thông tin liên hệ. Khóa hoặc mở nhà xe ở trang chi tiết.</p>
+  }
+</div>
+
+@if (errorMessage(); as message) {
+  <div class="alert alert-error" role="alert">{{ message }}</div>
+}
+
+@if (loading()) {
+  <div class="panel panel-pad" role="status" aria-label="Đang tải nhà xe">
+    <span class="skeleton skeleton-block"></span>
+  </div>
+} @else if (!loadFailed()) {
+  <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <section class="panel panel-pad" aria-label="Thông tin nhà xe">
+      <h2 class="section-title">Thông tin nhà xe</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="name">Tên nhà xe</label>
+          <input id="name" class="input" formControlName="name" autocomplete="off"
+            [attr.aria-invalid]="error('name', form.controls.name) ? 'true' : null" />
+          @if (error('name', form.controls.name); as message) {
+            <span class="field-error">{{ message }}</span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="domain">Domain</label>
+          <input id="domain" class="input" formControlName="domain" autocomplete="off" autocapitalize="none"
+            placeholder="binhan-car.vn"
+            [attr.aria-invalid]="error('domain', form.controls.domain) ? 'true' : null" />
+          @if (error('domain', form.controls.domain); as message) {
+            <span class="field-error">{{ message }}</span>
+          } @else if (isEdit) {
+            <span class="hint">Domain không đổi được sau khi tạo.</span>
+          } @else {
+            <span class="hint">Tự chuyển sang chữ thường khi lưu.</span>
+          }
+        </div>
+
+        <div class="field">
+          <span class="field-label">Gói dịch vụ</span>
+          <span class="readonly"><span class="chip chip-muted">{{ planTier() }}</span></span>
+        </div>
+
+        <div class="field">
+          <label for="contactEmail">Email liên hệ</label>
+          <input id="contactEmail" class="input" type="email" inputmode="email" formControlName="contactEmail"
+            autocomplete="off" autocapitalize="none"
+            [attr.aria-invalid]="error('contactEmail', form.controls.contactEmail) ? 'true' : null" />
+          @if (error('contactEmail', form.controls.contactEmail); as message) {
+            <span class="field-error">{{ message }}</span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="contactPhone">Số điện thoại liên hệ</label>
+          <input id="contactPhone" class="input" type="tel" inputmode="tel" formControlName="contactPhone"
+            autocomplete="off"
+            [attr.aria-invalid]="error('contactPhone', form.controls.contactPhone) ? 'true' : null" />
+          @if (error('contactPhone', form.controls.contactPhone); as message) {
+            <span class="field-error">{{ message }}</span>
+          }
+        </div>
+
+        <div class="field">
+          <label for="logoUrl">Địa chỉ logo</label>
+          <input id="logoUrl" class="input" type="url" inputmode="url" formControlName="logoUrl" autocomplete="off"
+            [attr.aria-invalid]="error('logoUrl', form.controls.logoUrl) ? 'true' : null" />
+          @if (error('logoUrl', form.controls.logoUrl); as message) {
+            <span class="field-error">{{ message }}</span>
+          }
+        </div>
+      </div>
+    </section>
+
+    @if (!isEdit) {
+      <section class="panel panel-pad" aria-label="Chủ nhà xe">
+        <div>
+          <h2 class="section-title">Chủ nhà xe ({{ selectedAdmins().length }})</h2>
+          <p class="hint">Tìm tài khoản có sẵn, hoặc tạo tài khoản mới nếu chủ nhà xe chưa có.</p>
+        </div>
+
+        @if (selectedAdmins().length) {
+          <ul class="selected">
+            @for (admin of selectedAdmins(); track admin.id) {
+              <li>
+                <span class="selected-main">
+                  <span class="selected-name">{{ admin.fullname }}</span>
+                  <span class="muted">{{ admin.email }}</span>
+                </span>
+                <button type="button" class="btn btn-ghost btn-sm" [attr.aria-label]="'Bỏ ' + admin.email"
+                  (click)="removeAdmin(admin.id)">
+                  <app-icon name="close" />Bỏ
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (adminsError(); as message) {
+          <span class="field-error" role="alert">{{ message }}</span>
+        }
+
+        <app-user-picker [excludeUserIds]="selectedAdminIds()" (picked)="addAdmin($event)" />
+      </section>
+    }
+
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" [disabled]="submitting()">
+        {{ submitting() ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi' : 'Tạo nhà xe' }}
+      </button>
+      <a class="btn btn-ghost" [routerLink]="isEdit ? ['/tenants', tenantId] : '/tenants'">Hủy</a>
+    </div>
+  </form>
+}

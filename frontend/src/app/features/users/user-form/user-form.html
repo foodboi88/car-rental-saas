@@ -1,0 +1,94 @@
+<a class="link-back" [routerLink]="isEdit ? ['/users', userId] : '/users'">
+  {{ isEdit ? 'Về chi tiết nhân viên' : 'Về danh sách người dùng' }}
+</a>
+
+<div class="page-head">
+  <h1 class="page-title">{{ title }}</h1>
+  @if (!isEdit) {
+    <p class="muted">Tạo tài khoản mới và gắn vào nhà xe của bạn. Email đã có tài khoản thì chưa thêm được.</p>
+  }
+</div>
+
+@if (errorMessage(); as message) {
+  <div class="alert alert-error" role="alert">{{ message }}</div>
+}
+
+@if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải…</div>
+} @else if (loadFailed()) {
+  <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+} @else {
+  <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <section class="panel panel-pad stack" aria-label="Tài khoản">
+      <h2 class="section-title">Tài khoản</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label for="staff-email">Email</label>
+          <input id="staff-email" class="input" type="email" formControlName="email" autocomplete="off" autocapitalize="none" />
+          @if (error('email'); as message) { <span class="field-error">{{ message }}</span> }
+          @else if (!isEdit) { <span class="hint">Được lưu bằng chữ thường.</span> }
+        </div>
+        @if (!isEdit) {
+          <div class="field">
+            <label for="staff-password">Mật khẩu ban đầu</label>
+            <input id="staff-password" class="input" type="password" formControlName="password" autocomplete="new-password" />
+            @if (error('password'); as message) { <span class="field-error">{{ message }}</span> }
+          </div>
+        }
+        <div class="field">
+          <label for="staff-name">Họ tên</label>
+          <input id="staff-name" class="input" formControlName="fullName" autocomplete="off" />
+          @if (error('fullName'); as message) { <span class="field-error">{{ message }}</span> }
+        </div>
+        <div class="field">
+          <label for="staff-phone">Số điện thoại (không bắt buộc)</label>
+          <input id="staff-phone" class="input" type="tel" formControlName="phone" autocomplete="off" />
+          @if (error('phone'); as message) { <span class="field-error">{{ message }}</span> }
+        </div>
+      </div>
+      @if (isEdit) {
+        <label class="check">
+          <input type="checkbox" formControlName="isActive" />
+          <span>Tài khoản đang hoạt động (bỏ chọn để khóa)</span>
+        </label>
+      }
+    </section>
+
+    <section class="panel panel-pad stack" aria-label="Công việc">
+      <h2 class="section-title">Vai trò và chi nhánh</h2>
+      <div class="field">
+        <label for="staff-role">Vai trò</label>
+        <select id="staff-role" class="input" formControlName="roleId">
+          <option value="" disabled>Chọn vai trò</option>
+          @for (role of roles(); track role.id) {
+            <option [value]="role.id">{{ role.code | roleLabel: role.name }}</option>
+          }
+        </select>
+        @if (error('roleId'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+
+      <fieldset class="branch-options">
+        <legend>Chi nhánh được phân công ({{ selectedCount() }})</legend>
+        @if (branchesUnavailable()) {
+          <p class="muted">Không tải được danh sách chi nhánh. Phân công hiện có được giữ nguyên.</p>
+        }
+        @for (branch of branches(); track branch.id) {
+          <label class="check">
+            <input type="checkbox" [checked]="selectedBranchIds().has(branch.id)" (change)="toggleBranch(branch.id)" />
+            <span>{{ branch.name }}</span>
+          </label>
+        } @empty {
+          <p class="muted">Nhà xe chưa có chi nhánh đang hoạt động.</p>
+        }
+      </fieldset>
+    </section>
+
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Đang lưu…' : isEdit ? 'Lưu thay đổi' : 'Thêm nhân viên' }}
+      </button>
+      @if (isEdit) { <button class="btn btn-ghost" type="button" [disabled]="saving()" (click)="load()">Tải lại</button> }
+      <a class="btn btn-ghost" [routerLink]="isEdit ? ['/users', userId] : '/users'">Hủy</a>
+    </div>
+  </form>
+}

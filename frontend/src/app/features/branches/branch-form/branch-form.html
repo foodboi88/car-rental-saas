@@ -1,0 +1,61 @@
+<a class="link-back" [routerLink]="branchId ? ['/branches', branchId] : '/branches'">Quay lại</a>
+
+<header class="page-head">
+  <h1 class="page-title">{{ branchId ? 'Sửa chi nhánh' : 'Thêm chi nhánh' }}</h1>
+</header>
+
+@if (errorMessage(); as message) {
+  <p class="alert alert-error" role="alert">{{ message }}</p>
+}
+@if (stale()) {
+  @if (confirmReload()) {
+    <div class="confirm">
+      <p>Tải phiên bản mới sẽ bỏ các thay đổi chưa lưu của bạn.</p>
+      <button class="btn btn-primary" type="button" (click)="load()">Tải phiên bản mới</button>
+      <button class="btn btn-ghost" type="button" (click)="confirmReload.set(false)">Hủy</button>
+    </div>
+  } @else {
+    <button class="btn btn-ghost" type="button" (click)="confirmReload.set(true)">Xem phiên bản mới</button>
+  }
+}
+
+@if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải chi nhánh…</div>
+} @else if (loadFailed()) {
+  <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+} @else {
+  <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <section class="panel panel-pad stack" aria-label="Thông tin chi nhánh">
+      <div class="field">
+        <label for="branch-name">Tên chi nhánh</label>
+        <input id="branch-name" class="input" formControlName="name" required
+          (input)="clearFieldError('name')" [attr.aria-invalid]="fieldError('name') ? 'true' : null" />
+        @if (fieldError('name'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+      <div class="field">
+        <label for="branch-address">Địa chỉ</label>
+        <textarea id="branch-address" class="input" formControlName="address" rows="2"
+          (input)="clearFieldError('address')" [attr.aria-invalid]="fieldError('address') ? 'true' : null"></textarea>
+        @if (fieldError('address'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="branch-phone">Số điện thoại</label>
+          <input id="branch-phone" class="input" formControlName="phone" type="tel" autocomplete="tel"
+            (input)="clearFieldError('phone')" [attr.aria-invalid]="fieldError('phone') ? 'true' : null" />
+          @if (fieldError('phone'); as message) { <span class="field-error">{{ message }}</span> }
+        </div>
+        <div class="field">
+          <label for="branch-email">Email</label>
+          <input id="branch-email" class="input" formControlName="email" type="email" autocomplete="email"
+            (input)="clearFieldError('email')" [attr.aria-invalid]="fieldError('email') ? 'true' : null" />
+          @if (fieldError('email'); as message) { <span class="field-error">{{ message }}</span> }
+        </div>
+      </div>
+    </section>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" [disabled]="saving() || stale()">{{ saving() ? 'Đang lưu…' : 'Lưu chi nhánh' }}</button>
+      <a class="btn btn-ghost" [routerLink]="branchId ? ['/branches', branchId] : '/branches'">Hủy</a>
+    </div>
+  </form>
+}

@@ -1,0 +1,26 @@
+<header class="page-head">
+  <h1 class="page-title">Hồ sơ nhà xe</h1>
+  <p class="muted">Cần sửa thông tin thì liên hệ quản trị hệ thống.</p>
+</header>
+
+@if (errorMessage(); as message) {
+  <p class="alert alert-error" role="alert">{{ message }}</p>
+}
+
+@if (tenant(); as t) {
+  <section class="panel panel-pad stack" aria-label="Thông tin nhà xe">
+    <h2 class="section-title">{{ t.name }}</h2>
+    <dl class="facts">
+      <div><dt>Domain</dt><dd>{{ t.domain }}</dd></div>
+      <div><dt>Gói</dt><dd>{{ t.planTier }}</dd></div>
+      <div><dt>Email liên hệ</dt><dd>{{ t.contactEmail || 'Chưa có' }}</dd></div>
+      <div><dt>Số điện thoại</dt><dd>{{ t.contactPhone || 'Chưa có' }}</dd></div>
+      <div><dt>Địa chỉ logo</dt><dd>{{ t.logoUrl || 'Chưa có' }}</dd></div>
+      <div><dt>Ngày tạo</dt><dd>{{ t.createdAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+    </dl>
+  </section>
+} @else if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải hồ sơ…</div>
+} @else {
+  <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+}

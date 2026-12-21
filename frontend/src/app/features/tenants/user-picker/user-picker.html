@@ -1,0 +1,109 @@
+<div class="picker">
+  @if (createdNotice(); as message) {
+    <div class="alert alert-success" role="status">{{ message }}</div>
+  }
+
+  <div class="field">
+    <label for="user-picker-search">Tìm tài khoản</label>
+    <input
+      id="user-picker-search"
+      class="input"
+      type="search"
+      autocomplete="off"
+      autocapitalize="none"
+      placeholder="Họ tên, email hoặc số điện thoại"
+      [value]="keyword()"
+      (input)="onKeyword($any($event.target).value)"
+    />
+    <span class="hint">Chỉ hiện tài khoản đang hoạt động, không gồm Super Admin.</span>
+  </div>
+
+  @if (searchError(); as message) {
+    <div class="alert alert-error" role="alert">{{ message }}</div>
+  }
+
+  <ul class="results" [attr.aria-busy]="loading()">
+    @for (user of visibleResults(); track user.id) {
+      <li>
+        <button type="button" class="result" (click)="choose(user)">
+          <span class="result-main">
+            <span class="result-name">{{ user.fullname }}</span>
+            <span class="muted">{{ user.email }}</span>
+          </span>
+          @if (user.phone) {
+            <span class="muted result-phone">{{ user.phone }}</span>
+          }
+          <span class="chip">Chọn</span>
+        </button>
+      </li>
+    } @empty {
+      @if (loading()) {
+        <li class="result-skeleton"><span class="skeleton"></span></li>
+        <li class="result-skeleton"><span class="skeleton"></span></li>
+      } @else if (searched()) {
+        <li class="empty">Không tìm thấy tài khoản. Có thể tạo tài khoản mới bên dưới.</li>
+      }
+    }
+  </ul>
+
+  @if (!isLast()) {
+    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="loadMore()">
+      {{ loading() ? 'Đang tải...' : 'Tải thêm' }}
+    </button>
+  }
+
+  <div class="create">
+    <button type="button" class="btn btn-ghost btn-sm" [attr.aria-expanded]="creating()" (click)="toggleCreate()">
+      <app-icon [name]="creating() ? 'close' : 'plus'" />{{ creating() ? 'Đóng' : 'Tạo tài khoản mới' }}
+    </button>
+
+    @if (creating()) {
+      <div class="create-form" [formGroup]="createForm">
+        <p class="hint">Tài khoản được lưu ngay khi bấm "Tạo tài khoản", trước cả khi lưu nhà xe.</p>
+        @if (createError(); as message) {
+          <div class="alert alert-error" role="alert">{{ message }}</div>
+        }
+        <div class="form-grid">
+          <div class="field">
+            <label for="new-user-email">Email</label>
+            <input id="new-user-email" class="input" type="email" inputmode="email" autocomplete="off"
+              autocapitalize="none" formControlName="email"
+              [attr.aria-invalid]="createFieldError('email') ? 'true' : null" />
+            @if (createFieldError('email'); as message) {
+              <span class="field-error">{{ message }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="new-user-name">Họ tên</label>
+            <input id="new-user-name" class="input" autocomplete="off" formControlName="fullname"
+              [attr.aria-invalid]="createFieldError('fullname') ? 'true' : null" />
+            @if (createFieldError('fullname'); as message) {
+              <span class="field-error">{{ message }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="new-user-phone">Số điện thoại (không bắt buộc)</label>
+            <input id="new-user-phone" class="input" type="tel" inputmode="tel" autocomplete="off" formControlName="phone"
+              [attr.aria-invalid]="createFieldError('phone') ? 'true' : null" />
+            @if (createFieldError('phone'); as message) {
+              <span class="field-error">{{ message }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="new-user-password">Mật khẩu ban đầu</label>
+            <input id="new-user-password" class="input" type="password" autocomplete="new-password" formControlName="password"
+              [attr.aria-invalid]="createFieldError('password') ? 'true' : null" />
+            @if (createFieldError('password'); as message) {
+              <span class="field-error">{{ message }}</span>
+            }
+          </div>
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="saving()" (click)="createAccount()">
+            {{ saving() ? 'Đang tạo...' : 'Tạo tài khoản' }}
+          </button>
+        </div>
+      </div>
+    }
+  </div>
+</div>

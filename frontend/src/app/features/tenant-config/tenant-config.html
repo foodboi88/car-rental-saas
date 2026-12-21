@@ -1,0 +1,50 @@
+<header class="page-head">
+  <h1 class="page-title">Cấu hình nhà xe</h1>
+  <p class="muted">Các giá trị này sẽ được dùng khi có chức năng đơn thuê.</p>
+</header>
+
+@if (errorMessage(); as message) {
+  <p class="alert alert-error" role="alert">{{ message }}</p>
+}
+@if (stale()) {
+  <div class="actions">
+    <button type="button" class="btn btn-ghost reload" (click)="load()">Tải lại (bỏ thay đổi chưa lưu)</button>
+  </div>
+}
+
+@if (current(); as config) {
+  <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <section class="panel panel-pad stack" aria-label="Thông số vận hành">
+      <div class="field">
+        <label for="config-hold">Thời gian giữ chỗ (phút)</label>
+        <input id="config-hold" class="input" type="number" min="1" step="1" formControlName="holdTimeoutMinutes"
+          [attr.aria-invalid]="fieldError('holdTimeoutMinutes') ? 'true' : null" />
+        @if (fieldError('holdTimeoutMinutes'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+      <div class="field">
+        <label for="config-late">Phí trả trễ mỗi giờ (đồng)</label>
+        <input id="config-late" class="input" type="number" min="0" step="1000" formControlName="lateHourlyPrice"
+          [attr.aria-invalid]="fieldError('lateHourlyPrice') ? 'true' : null" />
+        @if (fieldError('lateHourlyPrice'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+      <div class="field">
+        <label for="config-commission">Hoa hồng mặc định (%)</label>
+        <input id="config-commission" class="input" type="number" min="0" max="100" step="0.5" formControlName="defaultCommissionRate"
+          [attr.aria-invalid]="fieldError('defaultCommissionRate') ? 'true' : null" />
+        @if (fieldError('defaultCommissionRate'); as message) { <span class="field-error">{{ message }}</span> }
+      </div>
+    </section>
+    @if (config.updatedAt) {
+      <p class="muted">Cập nhật lần cuối: {{ config.updatedAt | date: 'dd/MM/yyyy HH:mm' }}</p>
+    }
+    <div class="actions">
+      <button class="btn btn-primary" type="submit" [disabled]="saving() || loading() || stale()">
+        {{ saving() ? 'Đang lưu…' : 'Lưu cấu hình' }}
+      </button>
+    </div>
+  </form>
+} @else if (loading()) {
+  <div class="panel panel-pad" role="status">Đang tải cấu hình…</div>
+} @else {
+  <button type="button" class="btn btn-ghost" (click)="load()">Thử lại</button>
+}

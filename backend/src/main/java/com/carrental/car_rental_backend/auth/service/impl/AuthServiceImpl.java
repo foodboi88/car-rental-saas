@@ -1,5 +1,6 @@
 package com.carrental.car_rental_backend.auth.service.impl;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,7 @@ import com.carrental.car_rental_backend.auth.dto.response.BranchSummaryDTO;
 import com.carrental.car_rental_backend.auth.dto.response.TenantSummaryDTO;
 import com.carrental.car_rental_backend.auth.dto.response.UserInfoResponseDTO;
 import com.carrental.car_rental_backend.auth.service.AuthService;
+import com.carrental.car_rental_backend.auth.service.SessionManagerService;
 import com.carrental.car_rental_backend.branch.entity.Branch;
 import com.carrental.car_rental_backend.branch.repository.BranchRepository;
 import com.carrental.car_rental_backend.common.constant.ClaimKey;
@@ -43,12 +45,14 @@ import com.carrental.car_rental_backend.tenant.entity.Tenant;
 import com.carrental.car_rental_backend.tenant.repository.TenantRepository;
 
 import io.jsonwebtoken.Claims;
-import jakarta.transaction.Transactional;
+
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class AuthServiceImpl implements AuthService{
   private final UserRepository userRepository;
   private final UserTenantRepository userTenantRepository;
@@ -59,131 +63,143 @@ public class AuthServiceImpl implements AuthService{
   private final BranchRepository branchRepository;
   private final PermissionRepository permissionRepository;
   private final UserBranchRepository userBranchRepository;
+  private final SessionManagerService sessionManagerService;
+  private final TransactionTemplate transactionTemplate;
 
   @Override
-  @Transactional
-  public AuthServiceResult login(LoginRequestDTO request) {
+  public AuthServiceResult login(LoginRequestDTO request, String deviceName, String ipAddress) {
     Optional<User> user = this.userRepository.findByEmail(request.getEmail());
     if (user.isEmpty() || !this.passwordEncoder.matches(request.getPassword(), user.get().getPasswordHash())) throw new AppException(ErrorCode.UNAUTHORIZED, "Sai tài khoản hoặc mật khẩu !");
     User userInfo = user.get();
-    if (!userInfo.getIsActive()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn đã bị khóa !");
+    if (!Boolean.TRUE.equals(userInfo.getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa !");
 
-    UUID currentSessionId = UUID.randomUUID();
-    userInfo.setCurrentSessionId(currentSessionId);
-    this.userRepository.save(userInfo);
+    AuthServiceResult authServiceResult = this.transactionTemplate.execute(status -> {
+      Optional<User> lockedUser = userRepository.findByIdForUpdate(userInfo.getId());
+      if (lockedUser.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED);
+      User lockedUserInfo = lockedUser.get();
+      if (!Boolean.TRUE.equals(lockedUserInfo.getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa !");
+      lockedUserInfo.setLastLoginAt(Instant.now());
+      UUID newSessionUUID = this.sessionManagerService.createSessionWithLru(userInfo.getId(), deviceName, ipAddress);
+      
 
-    if(Boolean.TRUE.equals(userInfo.getIsSuperAdmin())){
-      String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), RoleConstant.SUPER_ADMIN, null, null, currentSessionId);
-      String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), currentSessionId, null, null);
-      return AuthServiceResult.builder()
-        .accessToken(accessToken)
-        .refreshToken(refreshToken)
-        .availableTenants(null)
-        .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
-        .user(
-          UserInfoResponseDTO.builder()
-            .assignedBranches(null)
-            .email(userInfo.getEmail())
-            .fullname(userInfo.getFullname())
-            .id(userInfo.getId())
-            .permissions(null)
-            .phone(userInfo.getPhone())
-            .roleCode(RoleConstant.SUPER_ADMIN)
-            .tenantId(null)
-            .tenantName(null)
-            .build()
-        )
-        .build();
-    }
-
-    List<UserTenant> listUserTenant = this.userTenantRepository.findByUserId(userInfo.getId());
-
-    if(listUserTenant.size() == 1){ // Trường hợp user chỉ được phân công 1 nhà xe -> Trả list branch -> Vào màn chọn branch luôn
-      UserTenant userTenant = listUserTenant.get(0);
-      Optional<Role> role = this.roleRepository.findById(userTenant.getRoleId());
-      if (role.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn chưa được phân công vào Nhà xe nào !");
-      Role roleInfo = role.get();
-      String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), roleInfo.getCode(), userTenant.getTenantId(), null, currentSessionId);
-      String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), currentSessionId, userTenant.getTenantId(), null);
-      Optional<Tenant> tenant = this.tenantRepository.findById(userTenant.getTenantId());
-      if (tenant.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, String.format("Nhà xe có Id %s của User không tồn tại !", userTenant.getTenantId()));
-      Tenant tenantInfo = tenant.get();
-      if (!tenantInfo.isActive()) throw new AppException(ErrorCode.FORBIDDEN, String.format("Nhà xe %s của User hiện đang tạm ngưng hoạt động hoặc bị khóa", tenantInfo.getName()));
-      TenantSummaryDTO tenantSummaryDTO = TenantSummaryDTO.builder()
-        .domain(tenantInfo.getDomain())
-        .isActive(tenantInfo.isActive())
-        .role(roleInfo.getCode()) // Role của user này ở tenant này
-        .tenantId(tenantInfo.getId())
-        .tenantName(tenantInfo.getName())
-        .build();
-      List<TenantSummaryDTO> listTenant = List.of(tenantSummaryDTO);
-      List<BranchSummaryDTO> listBranchSummaryDTO = this.getBranchSummaryDTOListFromUserIdAndTenantId(userInfo.getId(), tenantInfo.getId(), roleInfo.getCode());
-      List<String> listPermission = this.permissionRepository.findAllPermissionCodeByRoleId(roleInfo.getId());
-
-      return AuthServiceResult.builder()
-        .accessToken(accessToken)
-        .refreshToken(refreshToken)
-        .availableTenants(listTenant)
-        .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
-        .user(
-          UserInfoResponseDTO.builder()
-            .assignedBranches(listBranchSummaryDTO)
-            .email(userInfo.getEmail())
-            .fullname(userInfo.getFullname())
-            .id(userInfo.getId())
-            .permissions(listPermission)
-            .phone(userInfo.getPhone())
-            .roleCode(roleInfo.getCode())
-            .tenantId(userTenant.getTenantId())
-            .tenantName(tenant.get().getName())
-            .build()
-        )
-        .build();
-
-    }else if(listUserTenant.size() > 1){ // Trường hợp user thuọc nhiều nhà xe -> Trả list tenant cho user chọn
-      String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), null, null, null, currentSessionId);
-      String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), currentSessionId, null, null);
-      List<TenantSummaryDTO> tenantSummaryDTOList = this.getTenantSummaryDTOListFromUserId(userInfo);
-      return AuthServiceResult.builder()
-        .accessToken(accessToken)
-        .refreshToken(refreshToken)
-        .availableTenants(tenantSummaryDTOList) // Danh sách tenant cho user chọn
-        .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
-        .user(
-          UserInfoResponseDTO.builder()
-            .assignedBranches(null) // Danh sách branch thì phải chọn tenant đã mới có
-            .email(userInfo.getEmail())
-            .fullname(userInfo.getFullname())
-            .id(userInfo.getId())
-            .permissions(null)
-            .phone(userInfo.getPhone())
-            .roleCode(null)
-            .tenantId(null)
-            .tenantName(null)
-            .build()
-        )
-        .build();
-    }else{
-      throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn chưa được phân công vào Tenant nào !");
-    }
+      if(Boolean.TRUE.equals(userInfo.getIsSuperAdmin())){
+        String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), RoleConstant.SUPER_ADMIN, null, null, newSessionUUID);
+        String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), newSessionUUID, null, null);
+        return AuthServiceResult.builder()
+          .accessToken(accessToken)
+          .refreshToken(refreshToken)
+          .availableTenants(null)
+          .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
+          .user(
+            UserInfoResponseDTO.builder()
+              .assignedBranches(null)
+              .email(userInfo.getEmail())
+              .fullname(userInfo.getFullname())
+              .id(userInfo.getId())
+              .permissions(null)
+              .phone(userInfo.getPhone())
+              .roleCode(RoleConstant.SUPER_ADMIN)
+              .tenantId(null)
+              .tenantName(null)
+              .build()
+          )
+          .build();
+      }
+  
+      List<UserTenant> listUserTenant = this.userTenantRepository.findByUserId(userInfo.getId());
+      Map<UUID, UUID> tenantIdToRoleIdMapper = new HashMap<>();
+      listUserTenant.stream().forEach(userTenant -> {
+        tenantIdToRoleIdMapper.put(userTenant.getTenantId(), userTenant.getRoleId());
+      });
+      List<UUID> listTenantUUIDOfUser = listUserTenant.stream().map(userTenant -> userTenant.getTenantId()).toList();
+      List<Tenant> listTenantOfUser = this.tenantRepository.findAllById(listTenantUUIDOfUser);
+      List<Tenant> listOfActiveTenant = listTenantOfUser.stream().filter(tenant -> tenant.isActive()).toList();
+  
+      if(listOfActiveTenant.size() == 1){ // Trường hợp user chỉ được phân công 1 nhà xe -> Trả list branch -> Vào màn chọn branch luôn
+        Tenant tenantInfo = listOfActiveTenant.get(0);
+        Optional<Role> role = this.roleRepository.findById(tenantIdToRoleIdMapper.get(tenantInfo.getId()));
+        if (role.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Tài khoản của bạn chưa được phân công vào Nhà xe nào !");
+        Role roleInfo = role.get();
+        String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), roleInfo.getCode(), tenantInfo.getId(), null, newSessionUUID);
+        String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), newSessionUUID, tenantInfo.getId(), null);
+        TenantSummaryDTO tenantSummaryDTO = TenantSummaryDTO.builder()
+          .domain(tenantInfo.getDomain())
+          .isActive(tenantInfo.isActive())
+          .role(roleInfo.getCode()) // Role của user này ở tenant này
+          .tenantId(tenantInfo.getId())
+          .tenantName(tenantInfo.getName())
+          .build();
+        List<TenantSummaryDTO> listTenant = List.of(tenantSummaryDTO);
+        List<BranchSummaryDTO> listBranchSummaryDTO = this.getBranchSummaryDTOListFromUserIdAndTenantId(userInfo.getId(), tenantInfo.getId(), roleInfo.getCode());
+        List<String> listPermission = this.permissionRepository.findAllPermissionCodeByRoleId(roleInfo.getId());
+  
+        return AuthServiceResult.builder()
+          .accessToken(accessToken)
+          .refreshToken(refreshToken)
+          .availableTenants(listTenant)
+          .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
+          .user(
+            UserInfoResponseDTO.builder()
+              .assignedBranches(listBranchSummaryDTO)
+              .email(userInfo.getEmail())
+              .fullname(userInfo.getFullname())
+              .id(userInfo.getId())
+              .permissions(listPermission)
+              .phone(userInfo.getPhone())
+              .roleCode(roleInfo.getCode())
+              .tenantId(tenantInfo.getId())
+              .tenantName(tenantInfo.getName())
+              .build()
+          )
+          .build();
+  
+      }else if(listOfActiveTenant.size() > 1){ // Trường hợp user thuọc nhiều nhà xe -> Trả list tenant cho user chọn
+        String accessToken = this.jwtProvider.generateAccessToken(userInfo.getId(), userInfo.getEmail(), null, null, null, newSessionUUID);
+        String refreshToken = this.jwtProvider.generateRefreshToken(userInfo.getId(), newSessionUUID, null, null);
+        List<TenantSummaryDTO> tenantSummaryDTOList = this.getTenantSummaryDTOListFromUserId(userInfo);
+        return AuthServiceResult.builder()
+          .accessToken(accessToken)
+          .refreshToken(refreshToken)
+          .availableTenants(tenantSummaryDTOList) // Danh sách tenant cho user chọn
+          .expiresIn(this.jwtProvider.getAccessTokenExpirationInSeconds())
+          .user(
+            UserInfoResponseDTO.builder()
+              .assignedBranches(null) // Danh sách branch thì phải chọn tenant đã mới có
+              .email(userInfo.getEmail())
+              .fullname(userInfo.getFullname())
+              .id(userInfo.getId())
+              .permissions(null)
+              .phone(userInfo.getPhone())
+              .roleCode(null)
+              .tenantId(null)
+              .tenantName(null)
+              .build()
+          )
+          .build();
+      }else{
+        throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Bạn chưa được phân công vào Tenant nào !");
+      }
+    });
+    return authServiceResult;
   }
 
   @Override
+  @Transactional(readOnly = true)
   public AuthServiceResult selectTenant(UUID currentUserId, SelectTenantRequestDTO request) {
     Optional<User> user = this.userRepository.findById(currentUserId);
-    if (user.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin User !");
-    if(!user.get().getIsActive()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn đã bị khóa !");
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Không tìm thấy thông tin User !");
+    if(!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa !");
     User userInfo = user.get();
 
     Optional<Tenant> tenant = this.tenantRepository.findById(request.getTenantId());
     if (tenant.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy nhà xe trong hệ thống !");
 
     if (!tenant.get().isActive()) {
-      throw new AppException(ErrorCode.FORBIDDEN, "Nhà xe này hiện đang tạm ngưng hoạt động hoặc bị khóa!");
+      throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Nhà xe này hiện đang tạm ngưng hoạt động hoặc bị khóa!");
     }
   
     Optional<Role> role = this.roleRepository.findRoleByUserIdAndTenantId(currentUserId, request.getTenantId());
-    if (role.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng chưa được phân quyền ở nhà xe này");
+    if (role.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Người dùng chưa được phân quyền ở nhà xe này");
     Role roleInfo = role.get();
 
     UUID currentSessionId = TenantContext.getCurrentSessionId();
@@ -216,10 +232,11 @@ public class AuthServiceImpl implements AuthService{
   }
 
   @Override
+  @Transactional(readOnly = true)
   public AuthServiceResult switchBranch(UUID currentUserId, SwitchBranchRequestDTO request) {
     Optional<User> user = this.userRepository.findById(currentUserId);
-    if (user.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin User !");
-    if(!user.get().getIsActive()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn đã bị khóa !");
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Không tìm thấy thông tin User !");
+    if(!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa !");
     User userInfo = user.get();
 
     UUID tenantUUID = TenantContext.getTenantId();
@@ -230,26 +247,26 @@ public class AuthServiceImpl implements AuthService{
     if (tenant.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin Nhà xe !");
     Tenant tenantInfo = tenant.get();
 
-    if (!tenantInfo.isActive()) throw new AppException(ErrorCode.FORBIDDEN, "Nhà xe của bạn đang chọn đã bị khóa");
+    if (!tenantInfo.isActive()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Nhà xe của bạn đang chọn đã bị khóa");
 
     Optional<Role> role = this.roleRepository.findRoleByUserIdAndTenantId(currentUserId, tenantUUID);
-    if (role.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng chưa được phân quyền ở nhà xe này");
+    if (role.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Người dùng chưa được phân quyền ở nhà xe này");
     Role roleInfo = role.get();
 
     Optional<Branch> branch = this.branchRepository.findByIdAndTenantId(request.getActiveBranchId(), tenantUUID);
     if (branch.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy chi nhánh này trong hệ thống hoặc không thuộc nhà xe của bạn !");
     Branch branchInfo = branch.get();
-    if (!branchInfo.isActive()) throw new AppException(ErrorCode.BAD_REQUEST, "Chi nhánh này hiện đang tạm ngưng hoạt động!");
+    if (!branchInfo.isActive()) throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Chi nhánh này hiện đang tạm ngưng hoạt động!");
 
     Optional<UserBranch> userBranch = this.userBranchRepository.findByTenantIdAndUserIdAndBranchId(tenantUUID, currentUserId, request.getActiveBranchId());
     if (
       userBranch.isEmpty() &&
       !RoleConstant.TENANT_ADMIN.equals(role.get().getCode()) // Chủ doanh nghiệp thì mặc định vào được tất cả các branch nên branches = null
-    ) throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn không được phân công vào chi nhánh này !");
+    ) throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Tài khoản của bạn không được phân công vào chi nhánh này !");
     if (
       !RoleConstant.TENANT_ADMIN.equals(role.get().getCode()) &&
       !UserBranchStatus.ACTIVE.equals(userBranch.get().getStatus())
-    ) throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn đã bị thu hồi quyền nhân viên ở chi nhánh này");
+    ) throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Tài khoản của bạn đã bị thu hồi quyền nhân viên ở chi nhánh này");
 
     UUID currentSessionId = TenantContext.getCurrentSessionId();
 
@@ -282,35 +299,36 @@ public class AuthServiceImpl implements AuthService{
   }
 
   @Override
+  @Transactional
   public AuthServiceResult refreshToken(String inputRefreshToken) {
     if (!StringUtils.hasText(inputRefreshToken)) {
       throw new AppException(ErrorCode.UNAUTHORIZED, "Không tìm thấy Refresh Token, vui lòng đăng nhập lại !");
     }
-    if (!this.jwtProvider.validateToken(inputRefreshToken)) throw new AppException(ErrorCode.BAD_REQUEST, "Refesh Token không hợp lệ !");
+    if (!this.jwtProvider.validateToken(inputRefreshToken)) throw new AppException(ErrorCode.UNAUTHORIZED, "Refresh Token không hợp lệ !");
 
     Claims claims = this.jwtProvider.parseClaims(inputRefreshToken);
 
     String tokenType = claims.get(TokenType.CLAIM_TOKEN_TYPE, String.class);
     if (!TokenType.TOKEN_TYPE_REFRESH.equals(tokenType)) throw new AppException(ErrorCode.UNAUTHORIZED);
 
-    UUID userUUID = UUID.fromString(claims.getSubject());
+    UUID userUUID = this.parseUuidOrUnauthorized(claims.getSubject());
     String tenantId = claims.get(ClaimKey.TENANT_ID, String.class);
     String activeBranchId = claims.get(ClaimKey.ACTIVE_BRANCH_ID, String.class);
   
     Optional<User> user = this.userRepository.findById(userUUID);
-    if (user.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin User !");
-    if (!user.get().getIsActive()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn đã bị khóa !");
-    if (user.get().getCurrentSessionId() == null) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản này đã đăng xuất, vui lòng đăng nhập lại !");
-
+    if (user.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Không tìm thấy thông tin User !");
+    if (!Boolean.TRUE.equals(user.get().getIsActive())) throw new AppException(ErrorCode.ACCOUNT_LOCKED, "Tài khoản của bạn đã bị khóa !");
     String currentSessionId = claims.get(ClaimKey.CURRENT_SESSION_ID, String.class);
-    if (!StringUtils.hasText(currentSessionId) || !UUID.fromString(currentSessionId).equals(user.get().getCurrentSessionId())) throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn đang được đăng nhập ở nơi khác. Vui lòng đăng nhập lại !");
+    if (currentSessionId == null) throw new AppException(ErrorCode.UNAUTHORIZED);
+    UUID currentSessionUUID = this.parseUuidOrUnauthorized(currentSessionId);
+    this.sessionManagerService.touchAndExtendSession(currentSessionUUID, userUUID);
 
     User userInfo = user.get();
 
     if (Boolean.TRUE.equals(userInfo.getIsSuperAdmin())) {
       String refreshToken = this.jwtProvider.generateRefreshToken(
         userUUID, 
-        userInfo.getCurrentSessionId(), 
+        currentSessionUUID, 
         null, 
         null
       );
@@ -320,7 +338,7 @@ public class AuthServiceImpl implements AuthService{
         RoleConstant.SUPER_ADMIN,
         null, 
         null,
-        userInfo.getCurrentSessionId()
+        currentSessionUUID
       );
   
       return AuthServiceResult.builder()
@@ -346,7 +364,7 @@ public class AuthServiceImpl implements AuthService{
     } else if (!StringUtils.hasText(tenantId) && !StringUtils.hasText(activeBranchId)) { // Đang ở màn chọn tenant sau khi login
       String refreshToken = this.jwtProvider.generateRefreshToken(
         userUUID, 
-        userInfo.getCurrentSessionId(), 
+        currentSessionUUID, 
         null, 
         null
       );
@@ -356,7 +374,7 @@ public class AuthServiceImpl implements AuthService{
         null,
         null, 
         null,
-        userInfo.getCurrentSessionId()
+        currentSessionUUID
       );
       List<TenantSummaryDTO> tenantSummaryDTOList = this.getTenantSummaryDTOListFromUserId(userInfo);
   
@@ -381,22 +399,22 @@ public class AuthServiceImpl implements AuthService{
           )
           .build();
     } else if (StringUtils.hasText(tenantId) && !StringUtils.hasText(activeBranchId)) { // Đang ở màn chọn branch sau khi chọn tenant
-      UUID tenantUUID = StringUtils.hasText(tenantId) ? UUID.fromString(tenantId) : null;
+      UUID tenantUUID = StringUtils.hasText(tenantId) ? this.parseUuidOrUnauthorized(tenantId) : null;
   
       Optional<Tenant> tenant = this.tenantRepository.findById(tenantUUID);
       if (tenant.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin Nhà xe !");
       Tenant tenantInfo = tenant.get();
   
-      if (!tenantInfo.isActive()) throw new AppException(ErrorCode.FORBIDDEN, "Nhà xe của bạn đang chọn đã bị khóa");
+      if (!tenantInfo.isActive()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Nhà xe của bạn đang chọn đã bị khóa");
   
       Optional<Role> role = this.roleRepository.findRoleByUserIdAndTenantId(userUUID, tenantUUID);
-      if (role.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng chưa được phân quyền ở nhà xe này");
+      if (role.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Người dùng chưa được phân quyền ở nhà xe này");
       Role roleInfo = role.get();
       List<String> listPermission = this.permissionRepository.findAllPermissionCodeByRoleId(roleInfo.getId());
   
       String refreshToken = this.jwtProvider.generateRefreshToken(
         userUUID, 
-        userInfo.getCurrentSessionId(), 
+        currentSessionUUID, 
         tenantUUID, 
         null
       );
@@ -406,7 +424,7 @@ public class AuthServiceImpl implements AuthService{
         roleInfo.getCode(),
         tenantUUID, 
         null,
-        userInfo.getCurrentSessionId()
+        currentSessionUUID
       );
       List<BranchSummaryDTO> listBranchSummaryDTO = this.getBranchSummaryDTOListFromUserIdAndTenantId(userUUID, tenantUUID, roleInfo.getCode());
   
@@ -431,17 +449,17 @@ public class AuthServiceImpl implements AuthService{
           )
           .build();
     } else if (StringUtils.hasText(tenantId) && StringUtils.hasText(activeBranchId)) { // Đã chọn cả tenant và branch và đang ở trong giao diện chính
-      UUID tenantUUID = StringUtils.hasText(tenantId) ? UUID.fromString(tenantId) : null;
-      UUID activeBranchUUID = StringUtils.hasText(activeBranchId) ? UUID.fromString(activeBranchId) : null;
+      UUID tenantUUID = StringUtils.hasText(tenantId) ? this.parseUuidOrUnauthorized(tenantId) : null;
+      UUID activeBranchUUID = StringUtils.hasText(activeBranchId) ? this.parseUuidOrUnauthorized(activeBranchId) : null;
   
       Optional<Tenant> tenant = this.tenantRepository.findById(tenantUUID);
       if (tenant.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin Nhà xe !");
       Tenant tenantInfo = tenant.get();
   
-      if (!tenantInfo.isActive()) throw new AppException(ErrorCode.FORBIDDEN, "Nhà xe của bạn đang chọn đã bị khóa");
+      if (!tenantInfo.isActive()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Nhà xe của bạn đang chọn đã bị khóa");
   
       Optional<Role> role = this.roleRepository.findRoleByUserIdAndTenantId(userUUID, tenantUUID);
-      if (role.isEmpty()) throw new AppException(ErrorCode.UNAUTHORIZED, "Người dùng chưa được phân quyền ở nhà xe này");
+      if (role.isEmpty()) throw new AppException(ErrorCode.TENANT_ACCESS_DENIED, "Người dùng chưa được phân quyền ở nhà xe này");
       Role roleInfo = role.get();
       List<String> listPermission = this.permissionRepository.findAllPermissionCodeByRoleId(roleInfo.getId());
 
@@ -450,22 +468,22 @@ public class AuthServiceImpl implements AuthService{
         branch.isEmpty() ||
         !branch.get().isActive()
       ) {
-        throw new AppException(ErrorCode.FORBIDDEN, "Chi nhánh của bạn không còn tồn tại hoặc đã bị ngưng hoạt động");
+        throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Chi nhánh của bạn không còn tồn tại hoặc đã bị ngưng hoạt động");
       }
 
       Optional<UserBranch> userBranch = this.userBranchRepository.findByTenantIdAndUserIdAndBranchId(tenantUUID, userUUID, activeBranchUUID);
       if (
         userBranch.isEmpty() &&
         !RoleConstant.TENANT_ADMIN.equals(role.get().getCode()) // Chủ doanh nghiệp thì mặc định vào được tất cả các branch nên branches = null
-      ) throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn không được phân công vào chi nhánh này !");
+      ) throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Tài khoản của bạn không được phân công vào chi nhánh này !");
       if (
         !RoleConstant.TENANT_ADMIN.equals(role.get().getCode()) &&
         !UserBranchStatus.ACTIVE.equals(userBranch.get().getStatus())
-      ) throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn đã bị thu hồi quyền nhân viên ở chi nhánh này");
+      ) throw new AppException(ErrorCode.BRANCH_ACCESS_DENIED, "Tài khoản của bạn đã bị thu hồi quyền nhân viên ở chi nhánh này");
   
       String refreshToken = this.jwtProvider.generateRefreshToken(
         userUUID, 
-        userInfo.getCurrentSessionId(), 
+        currentSessionUUID, 
         tenantUUID, 
         activeBranchUUID
       );
@@ -475,7 +493,7 @@ public class AuthServiceImpl implements AuthService{
         Boolean.TRUE.equals(userInfo.getIsSuperAdmin()) ? RoleConstant.SUPER_ADMIN : roleInfo.getCode(),
         tenantUUID, 
         activeBranchUUID,
-        userInfo.getCurrentSessionId()
+        currentSessionUUID
       );
       List<BranchSummaryDTO> listBranchSummaryDTO = this.getBranchSummaryDTOListFromUserIdAndTenantId(userUUID, tenantUUID, roleInfo.getCode());
   
@@ -501,7 +519,7 @@ public class AuthServiceImpl implements AuthService{
           .build();
     }
     else {
-      throw new AppException(ErrorCode.BAD_REQUEST, "Refresh token không hợp lệ. Vui lòng kiểm tra lại !");
+      throw new AppException(ErrorCode.UNAUTHORIZED, "Refresh token không hợp lệ. Vui lòng kiểm tra lại !");
     }
   }
 
@@ -556,17 +574,55 @@ public class AuthServiceImpl implements AuthService{
   }
 
   @Override
-  public void logout() {
-    UUID userId = TenantContext.getUserId();
-    Optional<User> user = this.userRepository.findById(userId);
-    if (user.isEmpty()) throw new AppException(ErrorCode.BAD_REQUEST, "Không tìm thấy thông tin User !");
-    if(!user.get().getIsActive()) throw new AppException(ErrorCode.UNAUTHORIZED, "Tài khoản của bạn đã bị khóa !");
+  public void logout(String authorizationHeader, String refreshTokenCookie) {
+    String accessToken = this.parseBearerToken(authorizationHeader);
 
-    User userInfo = user.get();
-    userInfo.setCurrentSessionId(null);
-    this.userRepository.save(userInfo);
+    // Lấy dữ liệu userId và sessionId từ accessToken hoặc refreshToken
+    this.extractSessionFromToken(accessToken, TokenType.TOKEN_TYPE_ACCESS).or(() ->
+      extractSessionFromToken(refreshTokenCookie, TokenType.TOKEN_TYPE_REFRESH)
+    ).ifPresent(extractTokenResult -> 
+      this.sessionManagerService.revokeSession(extractTokenResult.userId(), extractTokenResult.sessionId())
+    );
 
     TenantContext.clear();
     SecurityContextHolder.clearContext();
+  }
+
+  private UUID parseUuidOrUnauthorized(String rawId) {
+    if (!StringUtils.hasText(rawId)) throw new AppException(ErrorCode.UNAUTHORIZED);
+    try {
+      return UUID.fromString(rawId);
+    } catch (IllegalArgumentException error) {
+      throw new AppException(ErrorCode.UNAUTHORIZED);
+    }
+  }
+
+  private record SessionIdentity(UUID userId, UUID sessionId) {}
+
+  private Optional<SessionIdentity> extractSessionFromToken(String rawToken, String expectedTokenType) {
+    if (!StringUtils.hasText(rawToken)) return Optional.empty();
+    try {
+      boolean isValidToken = this.jwtProvider.validateToken(rawToken);
+      if (!isValidToken) return Optional.empty();
+      Claims claimsInfo = this.jwtProvider.parseClaims(rawToken);
+      if (!expectedTokenType.equals(claimsInfo.get(TokenType.CLAIM_TOKEN_TYPE, String.class))) {
+        throw new AppException(ErrorCode.UNAUTHORIZED);
+      }
+      if (!StringUtils.hasText(claimsInfo.getSubject())) throw new AppException(ErrorCode.UNAUTHORIZED);
+      if (!StringUtils.hasText(claimsInfo.get(ClaimKey.CURRENT_SESSION_ID, String.class))) throw new AppException(ErrorCode.UNAUTHORIZED);
+      return Optional.of(new SessionIdentity(
+        UUID.fromString(claimsInfo.getSubject()),
+        UUID.fromString(claimsInfo.get(ClaimKey.CURRENT_SESSION_ID, String.class))
+      ));
+    } catch (Exception e) {
+      return Optional.empty();
+    }
+  }
+
+  private String parseBearerToken(String authorizationHeader) {
+    if (StringUtils.hasText(authorizationHeader) && authorizationHeader.startsWith("Bearer ")) {
+      return authorizationHeader.substring(7);
+    }
+    return null;
   }
 }

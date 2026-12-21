@@ -1,0 +1,134 @@
+<a class="link-back" routerLink="/tenants"><app-icon name="arrowLeft" />Về danh sách nhà xe</a>
+
+@if (notice(); as message) {
+  <div class="alert alert-success" role="status">{{ message }}</div>
+}
+@if (errorMessage(); as message) {
+  <div class="alert alert-error" role="alert">{{ message }}</div>
+}
+
+@if (tenant(); as t) {
+  <div class="page-head-row">
+    <div class="page-head">
+      <h1 class="page-title">{{ t.name }}</h1>
+      <p class="head-tags">
+        <span class="chip chip-muted">{{ t.planTier }}</span>
+        <span class="chip" [class.chip-ok]="t.isActive" [class.chip-danger]="!t.isActive">
+          {{ t.isActive ? 'Hoạt động' : 'Đã khóa' }}
+        </span>
+      </p>
+    </div>
+    <div class="actions">
+      <a class="btn btn-ghost btn-sm" [routerLink]="['/tenants', t.id, 'edit']"><app-icon name="edit" />Sửa</a>
+      @if (t.isActive) {
+        <button type="button" class="btn btn-danger btn-sm" [disabled]="busy()" (click)="ask({ kind: 'lock' })">
+          <app-icon name="lock" />Khóa
+        </button>
+      } @else {
+        <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy()" (click)="ask({ kind: 'unlock' })">
+          <app-icon name="unlock" />Mở khóa
+        </button>
+      }
+    </div>
+  </div>
+
+  @if (pending(); as action) {
+    <div class="confirm" role="alertdialog" aria-labelledby="confirm-text">
+      <p id="confirm-text">
+        @switch (action.kind) {
+          @case ('lock') {
+            Khóa nhà xe <strong>{{ t.name }}</strong>? Người của nhà xe sẽ bị đưa ra khỏi nhà xe ở thao tác kế tiếp và không chọn lại được cho đến khi mở khóa.
+          }
+          @case ('unlock') {
+            Mở khóa nhà xe <strong>{{ t.name }}</strong>?
+          }
+          @case ('add-admin') {
+            @if (action.kind === 'add-admin') {
+              Gán <strong>{{ action.user.fullname }}</strong> ({{ action.user.email }}) làm chủ nhà xe <strong>{{ t.name }}</strong>?
+              Nếu người này đang là nhân viên của nhà xe, vai trò sẽ đổi thành chủ.
+            }
+          }
+          @case ('remove-admin') {
+            @if (action.kind === 'remove-admin') {
+              Gỡ <strong>{{ action.admin.fullName }}</strong> khỏi danh sách chủ nhà xe? Người này mất quyền vào nhà xe ở thao tác kế tiếp.
+            }
+          }
+        }
+      </p>
+      <div class="actions">
+        <button type="button" class="btn btn-sm"
+          [class.btn-danger-solid]="action.kind === 'lock' || action.kind === 'remove-admin'"
+          [class.btn-primary]="action.kind === 'unlock' || action.kind === 'add-admin'"
+          [disabled]="busy()" (click)="confirm()">
+          {{ busy() ? 'Đang xử lý...' : 'Xác nhận' }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy()" (click)="cancel()">Hủy</button>
+      </div>
+    </div>
+  }
+
+  <div class="detail-grid">
+    <section class="panel panel-pad" aria-label="Thông tin nhà xe">
+      <h2 class="section-title">Thông tin</h2>
+      <dl class="facts">
+        <div><dt>Domain</dt><dd>{{ t.domain }}</dd></div>
+        <div><dt>Email liên hệ</dt><dd>{{ t.contactEmail ?? 'Chưa có' }}</dd></div>
+        <div><dt>Số điện thoại</dt><dd>{{ t.contactPhone ?? 'Chưa có' }}</dd></div>
+        <div><dt>Địa chỉ logo</dt><dd>{{ t.logoUrl ?? 'Chưa có' }}</dd></div>
+        <div><dt>Ngày tạo</dt><dd>{{ t.createdAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+        <div><dt>Cập nhật gần nhất</dt><dd>{{ t.updatedAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel panel-pad" aria-label="Chủ nhà xe">
+      <div class="section-head">
+        <h2 class="section-title">Chủ nhà xe ({{ admins().length }})</h2>
+        <button type="button" class="btn btn-ghost btn-sm" [attr.aria-expanded]="showPicker()" (click)="togglePicker()">
+          <app-icon [name]="showPicker() ? 'close' : 'plus'" />{{ showPicker() ? 'Đóng' : 'Thêm chủ' }}
+        </button>
+      </div>
+
+      @if (showPicker()) {
+        <div class="picker-box">
+          <app-user-picker [excludeUserIds]="adminIds()" (picked)="onPicked($event)" />
+        </div>
+      }
+
+      <ul class="admins">
+        @for (admin of admins(); track admin.userId) {
+          <li>
+            <span class="admin-main">
+              <span class="admin-name">{{ admin.fullName }}</span>
+              <span class="muted">{{ admin.email }}</span>
+            </span>
+            <span class="admin-side">
+              @if (!admin.isActive) {
+                <span class="chip chip-danger">Tài khoản bị khóa</span>
+              }
+              <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy() || !canRemoveAdmin()"
+                [attr.aria-label]="'Gỡ ' + admin.email" (click)="ask({ kind: 'remove-admin', admin })">
+                <app-icon name="trash" />Gỡ
+              </button>
+            </span>
+          </li>
+        } @empty {
+          <li class="muted">Chưa có chủ nhà xe nào.</li>
+        }
+      </ul>
+      @if (admins().length === 1) {
+        <p class="hint">Nhà xe phải còn ít nhất một chủ. Thêm chủ khác trước khi gỡ người này.</p>
+      }
+    </section>
+  </div>
+} @else if (loading()) {
+  <div class="panel panel-pad" role="status" aria-label="Đang tải nhà xe">
+    <span class="skeleton skeleton-block"></span>
+  </div>
+} @else if (notFound()) {
+  <div class="empty">
+    <p>Không tìm thấy nhà xe. Có thể đường dẫn sai.</p>
+    <a class="btn btn-primary" routerLink="/tenants">Về danh sách nhà xe</a>
+  </div>
+} @else {
+  <button type="button" class="btn btn-ghost" (click)="retry()"><app-icon name="refresh" />Thử lại</button>
+}
