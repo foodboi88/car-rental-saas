@@ -686,6 +686,10 @@ Khi Access Token hết hạn (15 phút), Frontend tự động gọi ngầm:
    - Trích xuất `role` $\rightarrow$ nạp vào `TenantContext.setRole(role)`
 2. **`TenantContext` (ThreadLocal):** Đóng vai trò là biến ngữ cảnh xuyên suốt Thread xử lý của request đó, cho phép các Repository và Service tự động lấy `tenant_id` mà không cần truyền tham số thủ công.
 3. **Dọn dẹp bắt buộc (`TenantContext.clear()`):** Đặt trong khối `finally` của Filter để ngăn ngừa ô nhiễm dữ liệu giữa các luồng tái sử dụng của Tomcat Thread Pool.
+4. **Khóa chặt ở tầng Database bằng PostgreSQL Row Level Security (RLS):**
+   - **Tách rạch ròi vị trí gắn `SET LOCAL`:** Thiết lập `SET LOCAL app.current_tenant` (và cờ bypass `SET LOCAL app.bypass_rls = 'true'` cho `SUPER_ADMIN` / luồng login chưa có `tenant_id`) được đặt tại **tầng mở Transaction / DataSource / AOP Aspect (`security/rls/`)**, **KHÔNG** đặt trong `JwtAuthenticationFilter` (vì Filter chạy *trước* khi `@Transactional` mượn Connection từ HikariCP).
+   - **An toàn HikariCP:** Nhờ `SET LOCAL`, biến phiên tự động bị PostgreSQL hủy ngay khi Transaction `COMMIT` hoặc `ROLLBACK`, tuyệt đối không rò rỉ sang request sau dùng lại kết nối trong Pool.
+   - **DB Role non-superuser:** Spring Boot bắt buộc kết nối bằng DB role không phải `SUPERUSER` (VD: `car_rental_app` với `NOSUPERUSER NOBYPASSRLS`) để PostgreSQL thực thi RLS nghiêm ngặt trên cả JPQL, `Specification` lẫn `nativeQuery = true` (tránh bẫy tài khoản `postgres` mặc định âm thầm bỏ qua mọi policy RLS).
 
 ---
 

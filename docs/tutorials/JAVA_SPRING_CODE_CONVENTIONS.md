@@ -17,6 +17,7 @@
     - [2.3 Repository (Thủ kho CSDL)](#23-repository-thủ-kho-csdl)
     - [2.4 Entity vs DTO](#24-entity-vs-dto)
   - [3. QUY CHUẨN CÚ PHÁP \& ĐẶT TÊN](#3-quy-chuẩn-cú-pháp--đặt-tên)
+    - [3.1 Quy ước đặt URL API \& `@RequestMapping`](#31-quy-ước-đặt-url-api--requestmapping)
   - [4. DESIGN PATTERNS: ĐƯỢC PHÉP DÙNG VS BỊ CẤM](#4-design-patterns-được-phép-dùng-vs-bị-cấm)
     - [✅ CÁC PATTERN BẮT BUỘC \& KHUYÊN DÙNG](#-các-pattern-bắt-buộc--khuyên-dùng)
     - [⛔ CÁC ANTI-PATTERNS BỊ CẤM HOÀN TOÀN](#-các-anti-patterns-bị-cấm-hoàn-toàn)
@@ -29,6 +30,7 @@
     - [📌 THIẾT LUẬT 2: Phân định Đọc (`readOnly = true`) vs Ghi (`@Transactional` trơn)](#-thiết-luật-2-phân-định-đọc-readonly--true-vs-ghi-transactional-trơn)
     - [📌 THIẾT LUẬT 3: Cấm ôm Connection "buôn chuyện"](#-thiết-luật-3-cấm-ôm-connection-buôn-chuyện)
     - [📌 THIẾT LUẬT 4: An toàn Rollback (Java Compiler bảo chứng 100%)](#-thiết-luật-4-an-toàn-rollback-java-compiler-bảo-chứng-100)
+    - [📌 QUY CHUẨN ĐI KÈM: Dùng `flush()`, Tắt `open-in-view` \& Log SQL chuẩn](#-quy-chuẩn-đi-kèm-dùng-flush-tắt-open-in-view--log-sql-chuẩn)
   - [8. QUY CHUẨN VALIDATION \& BẮT LỖI](#8-quy-chuẩn-validation--bắt-lỗi)
   - [9. AN TOÀN ĐA LUỒNG \& QUẢN LÝ BỘ NHỚ](#9-an-toàn-đa-luồng--quản-lý-bộ-nhớ)
   - [10. QUY CHUẨN PHÂN QUYỀN (`@PREAUTHORIZE`) \& TỰ ĐỘNG ĐỒNG BỘ DANH MỤC QUYỀN](#10-quy-chuẩn-phân-quyền-preauthorize--tự-động-đồng-bộ-danh-mục-quyền)
@@ -106,6 +108,14 @@ com.carrental.car_rental_backend.<module>/
 | **Response DTO** | `[Tên_Module]ResponseDTO` | `BranchResponseDTO`, `BranchDropdownDTO` |
 | **Repository Method** | Theo chuẩn Spring Data Derived Query | `existsByTenantIdAndNameIgnoreCase()`, `findByIdAndTenantId()` |
 
+### 3.1 Quy ước đặt URL API & `@RequestMapping`
+1. **Đặt `@RequestMapping("/api/v1/<resource>")` ở cấp Class Controller:** Không lặp lại tiền tố `/api/v1/...` ở từng hàm `@GetMapping` / `@PostMapping` (như đang gặp trên `UserController`, `BranchController`, `SuperAdminUserController`).
+2. **Nhóm xác thực & quản lý phiên dùng chung tiền tố `/api/v1/auth/...`:**
+   - `AuthController`: `@RequestMapping("/api/v1/auth")` (`/login`, `/logout`, `/refresh-token`, `/select-tenant`, `/switch-branch`).
+   - `SessionController`: `@RequestMapping("/api/v1/auth/sessions")` (`GET ""`, `DELETE "/{sessionId}"`, `POST "/revoke-others"`).
+   - *Lý do giữ chung tiền tố `/api/v1/auth`:* (a) Cookie `refreshToken` chỉ nhận 1 giá trị `Path` nên `.path("/api/v1/auth")` là tiền tố chung duy nhất phủ được cả `/refresh-token` lẫn `/logout`; (b) Bộ chặn `authInterceptor` ở Frontend miễn chặn `tabMismatch` cho `/api/v1/auth/**` để người dùng vẫn xem/thu hồi phiên, đổi nhà xe hoặc đăng xuất được khi lệch tab.
+3. **Nhóm tài nguyên nghiệp vụ dùng danh từ số nhiều dạng `kebab-case`:** `/api/v1/tenants`, `/api/v1/branches`, `/api/v1/users`, `/api/v1/vehicles`, `/api/v1/bookings` *(tài nguyên đơn theo ngữ cảnh dùng số ít: `/api/v1/tenant-config`, `/api/v1/tenant-profile`; nhóm đặc quyền nền tảng dùng `/api/v1/super-admin/<resource>`)*.
+
 ---
 
 ## 4. DESIGN PATTERNS: ĐƯỢC PHÉP DÙNG VS BỊ CẤM
@@ -165,7 +175,9 @@ public BranchResponseDTO toDTO(Branch entity) {
 Mọi API của hệ thống đều được bọc trong vỏ bọc chuẩn `ApiResponse<T>`.
 
 ### 6.1 DTO Phân trang Chuẩn SaaS: `PageResponse<T>`
-Tạo tại `common/dto/PageResponse.java` để thay thế đối tượng `Page<T>` nặng nề của Spring Data JPA:
+Tạo tại `common/dto/PageResponse.java` để thay thế đối tượng `Page<T>` nặng nề của Spring Data JPA.
+
+> ⛔ **Quy định bắt buộc:** **CẤM trả `Page<T>` thô của Spring Data JPA từ Controller.** Mọi API danh sách có phân trang **bắt buộc** trả về `ApiResponse<PageResponse<T>>` thông qua `PageResponse.from(page)` để đồng nhất hợp đồng JSON toàn hệ thống và tránh lặp code chuyển đổi trên Frontend.
 
 ```java
 package com.carrental.car_rental_backend.common.dto;
@@ -255,7 +267,17 @@ public class PageResponse<T> {
 2. **Cấm dùng `@SneakyThrows` của Lombok:** Tránh trường hợp Checked Exception bị lén ném ra ngoài mà không có chữ `throws`, làm Spring bỏ sót rollback.
 3. **Cấm `try-catch` nuốt lỗi bên trong `@Transactional`:** Spring AOP Proxy đứng bọc bên ngoài cửa hàm chỉ kích hoạt rollback khi ngoại lệ bay thoát ra ngoài; nếu bắt rồi nuốt đi sẽ khiến transaction `commit()` sai hoặc ném `UnexpectedRollbackException`.
 
-> 💡 **Bản chất Java Core:** `@Transactional` mặc định rollback khi gặp `RuntimeException` và `Error`. Trong dự án này, cả `AppException` lẫn toàn bộ lỗi DB từ Spring Data JPA (`DataAccessException`, `DataIntegrityViolationException`, `ObjectOptimisticLockingFailureException`...) đều kế thừa `RuntimeException` — nên khi hàm Service không có `throws` và không dùng `@SneakyThrows`, Java Compiler đảm bảo 100% mọi lỗi thoát ra đều tự động rollback!
+> 💡 **Bản chất Java Core:** `@Transactional` mặc định rollback khi gặp **tất cả `RuntimeException` và `Error`** — tức là tự động bắt trọn vẹn cả **`AppException` nghiệp vụ** lẫn **toàn bộ lỗi DB/Hibernate bắn lên** (`DataAccessException`, `DataIntegrityViolationException`, `ObjectOptimisticLockingFailureException`...). Ngoại lệ duy nhất không tự rollback là **Checked Exception** (ví dụ `IOException` đọc/ghi file) — nhưng các tác vụ đọc/ghi file IO, gọi mạng hay `BCrypt` vốn đã bị **cấm tuyệt đối đặt trong `@Transactional`** theo Thiết luật 3; còn nếu phát sinh Checked Exception nhẹ trên RAM (như mã hóa AES-256) thì bắt buộc `catch` và bọc ngay sang `AppException`. Khi hàm Service không có `throws` và không dùng `@SneakyThrows`, Java Compiler bảo chứng 100% mọi lỗi thoát ra đều tự động rollback!
+
+### 📌 QUY CHUẨN ĐI KÈM: Dùng `flush()`, Tắt `open-in-view` & Log SQL chuẩn
+1. **Quy tắc gọi `flush()` / `saveAndFlush()`:**
+   - **Chỉ dùng khi thực sự cần:** (a) cần đọc ngay giá trị do Hibernate/DB sinh lúc đẩy SQL (`@CreationTimestamp`, `@UpdateTimestamp`, `@Version` tăng +1) để map DTO trả về trước khi kết thúc `@Transactional`; hoặc (b) sau `DELETE` rồi `INSERT` lại trong cùng 1 transaction dễ đụng ràng buộc `UNIQUE`.
+   - **Không gọi `flush()` thừa:** Không tự `flush()` sau mọi lệnh ghi nếu phía sau không đọc trường mới sinh từ DB (hoặc chỉ gọi tiếp truy vấn JPQL liên quan — Hibernate mặc định `FlushModeType.AUTO` đã tự đẩy thay đổi trước khi chạy JPQL), tránh làm mất lợi thế Write-Behind của Hibernate.
+2. **Bắt buộc tắt OSIV (`spring.jpa.open-in-view: false`):**
+   - Không giữ Persistence Context sống tới lúc trả HTTP response, giúp phát hiện sớm lỗi quên `@Transactional` và tránh nguy cơ giữ kết nối HikariCP kéo dài khi có truy vấn chạy ngoài Transaction.
+3. **Chỉ bật 1 kênh log SQL chuẩn Logger — Tắt `show-sql: false`, giữ `logging.level.org.hibernate.SQL: DEBUG`:**
+   - **⛔ Không bật `spring.jpa.show-sql: true`** (in thô bằng `System.out.println`, không có timestamp, không có tên Thread, không qua Logger để ghi file hay đẩy về ELK/Loki, và in trùng 2 lần nếu bật kèm Logger).
+   - **✅ Dùng `logging.level.org.hibernate.SQL: DEBUG`** qua hệ thống SLF4J/Logback chuẩn (đủ timestamp, tên Thread, dễ tắt sạch khi lên Production bằng cách đổi sang `INFO`; khi cần soi giá trị tham số `?` thì bật thêm `org.hibernate.orm.jdbc.bind: TRACE`).
 
 ---
 
